@@ -1,0 +1,40 @@
+# solsticekvm
+
+Turn a retired **Mersive Solstice Pod Gen3 (SP8096)** into a network **IP-KVM**:
+
+- **Video in:** front HDMI input (Toshiba TC358840 -> Qualcomm CAMSS), 1080p60 + stereo audio on mainline Linux 6.12.
+- **Keyboard/mouse out:** front USB-C port as a USB HID gadget (configfs `f_hid`), plugged into the machine being controlled.
+- **Network + power:** single PoE+ cable.
+- **HDMI outputs** stay free for a local dashboard or, later, a retro-gaming mode.
+
+Built on the community SP8096 work:
+[Solstice-Pod-Linux](https://github.com/NotADevIAmaMeatPopsicle/Solstice-Pod-Linux),
+[Solstice-Pod-Android](https://github.com/NotADevIAmaMeatPopsicle/Solstice-Pod-Android),
+[Solstice Pod Hub](https://notadeviamameatpopsicle.github.io/Solstice-Pod-Hub/), and
+[erikb-lab/solstice-pod-gen3-androidtv](https://github.com/erikb-lab/solstice-pod-gen3-androidtv).
+This project is unaffiliated with Mersive.
+
+## Status
+
+| Piece | State |
+| --- | --- |
+| Fastboot access + full factory backup | Done (see [docs/backup.md](docs/backup.md)) |
+| Linux 6.12.22 kernel with HDMI-in + HID gadget | In progress ([kernel/](kernel/)) |
+| RAM-boot test (`fastboot boot`, nothing flashed) | Not started |
+| Video stream + web KVM UI | Not started |
+| Install to eMMC as default boot | Not started |
+| Retro-gaming / dashboard mode on HDMI out | Later |
+
+## Layout
+
+- `kernel/` — patch order, KVM config fragment, Docker-based cross build.
+- `docs/` — hardware access, backup procedure, safety notes.
+
+## Safety
+
+- Never flash an unsigned boot image; always `fastboot boot` (RAM-boot) a new image first.
+- Never overwrite `persist`, `modem`, `bluetooth`/`bt_firmware`, `modemst1/2`, `fsg`, `aboot`.
+- Run with the heatsink seated. Without it the SoC hit 82 °C within seconds under load.
+- Default Debian login on the community images is `pod`/`pod`: change it before exposing a KVM.
+
+No vendor blobs, firmware, or partition images are stored in this repository.

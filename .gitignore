@@ -1,0 +1,7 @@
+*.img
+*.simg
+*.bin
+*.mbn
+out/
+work/
+backup/
