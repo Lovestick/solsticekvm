@@ -20,10 +20,10 @@ if [ ! -f .kvm-patched ]; then
   touch .kvm-patched
 fi
 # TODO: drop TC358840 RFC v2 sources into drivers/media/i2c and apply ../spl/hdmi-capture/tc358840-rfc-linux612-wip.patch
-cp ../spl/dts/apq8096-mersive-sp8096.dts ../spl/hdmi-capture/bridge-diagnostic.dtsi arch/arm64/boot/dts/qcom/
+cp ../spl/dts/apq8096-mersive-sp8096.dts ../spl/hdmi-capture/bridge-diagnostic.dtsi ../spl/hdmi-capture/camss-diagnostic.dtsi arch/arm64/boot/dts/qcom/
 # Board DTS ships with &camss disabled and no TC358840 node; the bridge wiring lives in the dtsi.
 grep -q bridge-diagnostic.dtsi arch/arm64/boot/dts/qcom/apq8096-mersive-sp8096.dts || \
-  echo '#include "bridge-diagnostic.dtsi"' >> arch/arm64/boot/dts/qcom/apq8096-mersive-sp8096.dts
+  printf '#include "bridge-diagnostic.dtsi"\n#include "camss-diagnostic.dtsi"\n' >> arch/arm64/boot/dts/qcom/apq8096-mersive-sp8096.dts
 grep -q apq8096-mersive-sp8096 arch/arm64/boot/dts/qcom/Makefile || \
   echo "dtb-\$(CONFIG_ARCH_QCOM) += apq8096-mersive-sp8096.dtb" >> arch/arm64/boot/dts/qcom/Makefile
 cp ../spl/config/sp8096_mainline_defconfig arch/arm64/configs/

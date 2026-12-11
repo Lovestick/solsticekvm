@@ -29,7 +29,8 @@ verity key, reusing the header geometry of `pod-linux612-boot-signed.img`. RAM-b
 
 `dts/apq8096-mersive-sp8096.dts` has `&camss { status = "disabled"; }` and no `tc358840` node.
 The HDMI-in wiring (bridge at CCI `0x0f`, `pll_fbd = <59>`, CAMSS on CSIPHY0, QUAT_MI2S audio) is in
-`hdmi-capture/bridge-diagnostic.dtsi`, which must be `#include`d at the end of the board DTS.
+`hdmi-capture/bridge-diagnostic.dtsi`, which must be `#include`d at the end of the board DTS, followed by `hdmi-capture/camss-diagnostic.dtsi`
+(the bridge dtsi alone leaves `&camss` and `&vfe_smmu` disabled).
 Without it the HDMI input never probes, even with the driver built.
 
 `CONFIG_VIDEO_TC358840=m` is silently dropped by olddefconfig unless the RFC v2 driver sources and
