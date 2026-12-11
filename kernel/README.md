@@ -15,23 +15,65 @@ From Solstice-Pod-Linux:
    `camss-vfe-domain-refcount.patch` — apply cleanly.
 4. Skip `camss-null-domain-wip.patch` (already folded into the bridge patch).
 5. `camss-initramfs-wip.patch` — RAM-boot test builds only.
-6. `tc358840-rfc-linux612-wip.patch` — applies to the Nov 2016 TC358840 RFC v2 driver files
-   (`tc358840.c`, `tc358840.h`, plus upstream `tc358840_regs.h`; RFC v2 is patchwork 9427327), which must be fetched separately
-   into `drivers/media/i2c/` with Kconfig/Makefile entries (`VIDEO_TC358840`).
+6. `tc358840-rfc-linux612-wip.patch` — applies cleanly on top of the November 2016 TC358840 RFC v2
+   driver ([patchwork 9427327](https://patchwork.kernel.org/project/linux-media/patch/44d2d84d-f18d-9c80-977f-8a2b8675e70a@xs4all.nl/)).
+   Only the driver files are taken from that posting; the Kconfig and Makefile entries are ours.
+
+The board DTS includes `hdmi-capture/bridge-diagnostic.dtsi`, which wires the bridge to CAMSS and the I2S input. It also includes `hdmi-capture/camss-diagnostic.dtsi`, because the board DTS disables `&camss` and `&vfe_smmu` and the bridge file does not turn them back on.
 
 ## Building
 
-`build.sh` runs the cross build in a Debian container, so the host needs only Docker.
+```bash
+kernel/build.sh ~/solstice-build                  # full build
+CONFIG_ONLY=1 kernel/build.sh ~/solstice-build    # fetch, patch and check the config only
+```
+
+The build runs in a Debian container, so the host needs only Docker. `prepare-tree.sh` pins every source
+by commit or checksum. The default limits are 3 CPUs, 3 jobs and 8 GB of RAM (`CPUS`, `JOBS`, `MEM`).
+
+`prepare-tree.sh` resets `linux/` to the pinned commit on every run (only a `linux/` it cloned itself; it refuses any other) and refuses an `spl/` checkout that is
+not at the pinned commit or has local changes, so a changed recipe is never skipped.
+
+## Results on the pod (2026-12-11, RAM boot only)
+
+Tested with `fastboot boot`, so nothing was written to the pod's boot partition. The test ramdisk keeps
+the matching modules in a tmpfs bind-mounted over `/lib/modules/6.12.22-dirty`, so the Debian root's own
+modules were left alone.
+
+- **Boots:** the kernel starts the installed Debian 12 server root and comes up on the network.
+- **HDMI-in bridge:** `tc358840` probes on CCI at `0x0f` and links to `msm_csiphy0` in the media graph.
+- **CAMSS:** `qcom-camss` loads without problems. The CSID0 test pattern captures at 1920×1080 UYVY,
+  60 fps, 4,147,200 bytes per frame.
+- **Real HDMI source:** after the EDID from `hdmi-id-probe/make-audio-test-edid.py` is loaded, a PC
+  source locks at 1080p60, unencrypted, and captures cleanly at 60.00 fps. The EDID has to be (re)loaded
+  with the cable connected for hotplug to be asserted, because no bridge interrupt is wired.
+- **USB HID:** with [`gadget/kvm-gadget.sh`](../gadget/kvm-gadget.sh) `kvm`, the host enumerates a keyboard
+  and a mouse. The serial console cannot be bound at the same time (endpoint budget, see the script).
+
+## Open: random boot stalls (`mdp_smmu`)
+
+About one start in three stalls a few seconds into boot, warm or cold, including with the unmodified
+release image. A USB console log caught one: `arm-smmu d00000.iommu: TLB sync timed out -- SMMU may be
+deadlocked` three times as `msm_mdp` attaches, then nothing. Good boots show no such line. The likely cause
+is the MDP SMMU (`qcom,skip-init`) racing the bootloader's splash scanout. Being tested: a ramdisk that
+blacklists `msm` and `adv7511`. Without `msm` alone, `adv7511` keeps re-probing and `reboot` hangs.
+The KVM does not need the HDMI outputs; showing things on them, and games, will need a real fix.
+
+## Packing
+
 Pack the result with Solstice-Pod-Android `kernel/scripts/pack-pod-boot.py` and the public AOSP
 verity key, reusing the header geometry of `pod-linux612-boot-signed.img`. RAM-boot it first.
+
+The release ramdisk carries its own kernel modules and copies them to the root filesystem at boot, so a
+custom kernel needs a ramdisk rebuilt with matching modules.
 
 ## Device tree
 
 `dts/apq8096-mersive-sp8096.dts` has `&camss { status = "disabled"; }` and no `tc358840` node.
 The HDMI-in wiring (bridge at CCI `0x0f`, `pll_fbd = <59>`, CAMSS on CSIPHY0, QUAT_MI2S audio) is in
-`hdmi-capture/bridge-diagnostic.dtsi`, which must be `#include`d at the end of the board DTS, followed by `hdmi-capture/camss-diagnostic.dtsi`
+`hdmi-capture/bridge-diagnostic.dtsi`, which `kernel/prepare-tree.sh` appends to the end of the board DTS, followed by `hdmi-capture/camss-diagnostic.dtsi`
 (the bridge dtsi alone leaves `&camss` and `&vfe_smmu` disabled).
 Without it the HDMI input never probes, even with the driver built.
 
 `CONFIG_VIDEO_TC358840=m` is silently dropped by olddefconfig unless the RFC v2 driver sources and
-their Kconfig/Makefile entries are present.
+their Kconfig/Makefile entries are present; `build.sh` now fails if any option in `kvm.config` is dropped.
