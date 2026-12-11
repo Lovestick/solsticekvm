@@ -24,3 +24,13 @@ From Solstice-Pod-Linux:
 `build.sh` runs the cross build in a Debian container, so the host needs only Docker.
 Pack the result with Solstice-Pod-Android `kernel/scripts/pack-pod-boot.py` and the public AOSP
 verity key, reusing the header geometry of `pod-linux612-boot-signed.img`. RAM-boot it first.
+
+## Device tree
+
+`dts/apq8096-mersive-sp8096.dts` has `&camss { status = "disabled"; }` and no `tc358840` node.
+The HDMI-in wiring (bridge at CCI `0x0f`, `pll_fbd = <59>`, CAMSS on CSIPHY0, QUAT_MI2S audio) is in
+`hdmi-capture/bridge-diagnostic.dtsi`, which must be `#include`d at the end of the board DTS.
+Without it the HDMI input never probes, even with the driver built.
+
+`CONFIG_VIDEO_TC358840=m` is silently dropped by olddefconfig unless the RFC v2 driver sources and
+their Kconfig/Makefile entries are present.
