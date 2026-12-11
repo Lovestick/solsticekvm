@@ -16,7 +16,7 @@ From Solstice-Pod-Linux:
 4. Skip `camss-null-domain-wip.patch` (already folded into the bridge patch).
 5. `camss-initramfs-wip.patch` — RAM-boot test builds only.
 6. `tc358840-rfc-linux612-wip.patch` — applies to the Nov 2016 TC358840 RFC v2 driver files
-   (`tc358840.c`, `tc358840.h`, plus upstream `tc358840_regs.h`), which must be fetched separately
+   (`tc358840.c`, `tc358840.h`, plus upstream `tc358840_regs.h`; RFC v2 is patchwork 9427327), which must be fetched separately
    into `drivers/media/i2c/` with Kconfig/Makefile entries (`VIDEO_TC358840`).
 
 ## Building
