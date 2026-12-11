@@ -50,14 +50,34 @@ modules were left alone.
 - **USB HID:** with [`gadget/kvm-gadget.sh`](../gadget/kvm-gadget.sh) `kvm`, the host enumerates a keyboard
   and a mouse. The serial console cannot be bound at the same time (endpoint budget, see the script).
 
-## Open: random boot stalls (`mdp_smmu`)
+## Boot stalls: `rmtfs_mem` (found), and a rarer second hang (open)
 
-About one start in three stalls a few seconds into boot, warm or cold, including with the unmodified
-release image. A USB console log caught one: `arm-smmu d00000.iommu: TLB sync timed out -- SMMU may be
-deadlocked` three times as `msm_mdp` attaches, then nothing. Good boots show no such line. The likely cause
-is the MDP SMMU (`qcom,skip-init`) racing the bootloader's splash scanout. Being tested: a ramdisk that
-blacklists `msm` and `adv7511`. Without `msm` alone, `adv7511` keeps re-probing and `reboot` hangs.
-The KVM does not need the HDMI outputs; showing things on them, and games, will need a real fix.
+About one start in three to five stalled 5 to 9 s into boot, warm or cold, including the installed Debian
+with the release image. In each stall one CPU goes silent: the RCU stall detector reports it and the NMI
+backtrace never answers. RAM-boot tests on 2026-12-11, logged over the USB console:
+
+| Test | Change | Result |
+|------|--------|--------|
+| 7/8 | `msm`, `adv7511` blacklisted | 2 OK, 2 stalled |
+| 9 | `cpufreq.off=1` (in `CONFIG_CMDLINE`, since `CONFIG_CMDLINE_FORCE=y` ignores the header) | 2 OK, 1 stalled |
+| 10 | all `coresight*` modules blocked | stalled on boot 1 |
+| 11 | `pcie_aspm=off`, heatsink fitted | 8 OK, 1 stalled |
+| 12 | `initcall_debug` | stalled on boot 2: `qcom_rmtfs_mem_init` never returned |
+| 13 | `rmtfs_mem` blocked | 12 OK, then a different hang (below) |
+
+**Cause of the common stall:** `rmtfs_mem`'s probe hands its region to the modem (`qcom,vmid` =
+MSS_MSA in `msm8996.dtsi`) with `qcom_scm_assign_mem()`. On this pod's TrustZone that call sometimes never
+returns. In good boots the probe finishes in about 3 ms. The pod has no use for the modem's remote file
+system, so `sp8096-no-rmtfs.dtsi` disables the node. The tested equivalent was blocking the module
+(`install rmtfs_mem /bin/false` in modprobe.d); the device-tree form is not yet boot-tested.
+The `TLB sync timed out` lines seen in one earlier stall were a symptom of the dead CPU, not the cause.
+
+**Open:** with `rmtfs_mem` blocked, 1 boot in 13 hung at 8.85 s with a different signature: the console
+stopped completely and no RCU report printed. In flight: `venus_core`, `hci_uart` (ROME setup),
+`snd_soc_apq8096`, `videodev`, `bluetooth`. Suspect: `venus_core`, which also makes TrustZone (PAS) calls
+when it loads firmware. Next test: block `rmtfs_mem` and `venus_core` together.
+
+Temperatures with the heatsink fitted: 40 to 49 °C in these loops (51 to 56 °C without it). Heat was ruled out.
 
 ## Packing
 
