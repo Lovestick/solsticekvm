@@ -15,12 +15,15 @@ if [ ! -d spl ]; then
   git -C spl fetch -q --depth 1 https://github.com/NotADevIAmaMeatPopsicle/Solstice-Pod-Linux.git "$SPL_COMMIT"
   git -C spl checkout -q FETCH_HEAD
 fi
+[ "$(git -C spl rev-parse HEAD)" = "$SPL_COMMIT" ] || { echo "unexpected Solstice-Pod-Linux commit in spl/" >&2; exit 1; }
+[ -z "$(git -C spl status --porcelain)" ] || { echo "spl/ has local changes" >&2; exit 1; }
 [ -f rfcv2.mbox ] || curl -fsSL -o rfcv2.mbox "$RFC_URL"
 echo "$RFC_SHA256  rfcv2.mbox" | sha256sum -c -
 
 SPL="$PWD/spl"; MBOX="$PWD/rfcv2.mbox"; cd linux
-if [ -f ../.patched ]; then echo "already patched"; exit 0; fi
-[ -z "$(git status --porcelain)" ] || { echo "linux/ is partly patched: reset it first" >&2; exit 1; }
+# Start from the pinned commit every run, so a changed recipe is never skipped or applied on top of an old one.
+git reset -q --hard "$KERNEL_COMMIT"
+git clean -qfdx
 
 for p in "$SPL"/patches/000[1-4]-*.patch \
          "$SPL"/hdmi-capture/{camss-bridge-and-cleanup-wip,camss-csiphy-domain-wip,camss-vfe-domain-refcount,apq8096-quat-mi2s-tx-wip}.patch; do
@@ -60,4 +63,4 @@ cp "$SPL/hdmi-capture/camss-diagnostic.dtsi" $D/sp8096-camss.dtsi
 printf '#include "%s"\n' sp8096-hdmi-in.dtsi sp8096-camss.dtsi >> $D/apq8096-mersive-sp8096.dts
 sed -i '0,/apq8096-db820c.dtb/s//apq8096-db820c.dtb apq8096-mersive-sp8096.dtb/' $D/Makefile
 cp "$SPL/config/sp8096_mainline_defconfig" arch/arm64/configs/
-touch ../.patched
+rm -f ../.patched   # marker from older versions of this script

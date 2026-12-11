@@ -31,8 +31,33 @@ CONFIG_ONLY=1 kernel/build.sh ~/solstice-build    # fetch, patch and check the c
 The build runs in a Debian container, so the host needs only Docker. `prepare-tree.sh` pins every source
 by commit or checksum. The default limits are 3 CPUs, 3 jobs and 8 GB of RAM (`CPUS`, `JOBS`, `MEM`).
 
-**State:** the patches apply, the config resolves, and the device tree, the TC358840 driver and CAMSS compile.
-Nothing has been booted on a pod yet.
+`prepare-tree.sh` resets `linux/` to the pinned commit on every run and refuses an `spl/` checkout that is
+not at the pinned commit or has local changes, so a changed recipe is never skipped.
+
+## Results on the pod (2026-12-11, RAM boot only)
+
+Tested with `fastboot boot`, so nothing was written to the pod's boot partition. The test ramdisk keeps
+the matching modules in a tmpfs bind-mounted over `/lib/modules/6.12.22-dirty`, so the Debian root's own
+modules were left alone.
+
+- **Boots:** the kernel starts the installed Debian 12 server root and comes up on the network.
+- **HDMI-in bridge:** `tc358840` probes on CCI at `0x0f` and links to `msm_csiphy0` in the media graph.
+- **CAMSS:** `qcom-camss` loads without problems. The CSID0 test pattern captures at 1920×1080 UYVY,
+  60 fps, 4,147,200 bytes per frame.
+- **Real HDMI source:** after the EDID from `hdmi-id-probe/make-audio-test-edid.py` is loaded, a PC
+  source locks at 1080p60, unencrypted, and captures cleanly at 60.00 fps. The EDID has to be (re)loaded
+  with the cable connected for hotplug to be asserted, because no bridge interrupt is wired.
+- **USB HID:** with [`gadget/kvm-gadget.sh`](../gadget/kvm-gadget.sh) `kvm`, the host enumerates a keyboard
+  and a mouse. The serial console cannot be bound at the same time (endpoint budget, see the script).
+
+## Open: random boot stalls (`mdp_smmu`)
+
+About one start in three stalls a few seconds into boot, warm or cold, including with the unmodified
+release image. A USB console log caught one: `arm-smmu d00000.iommu: TLB sync timed out -- SMMU may be
+deadlocked` three times as `msm_mdp` attaches, then nothing. Good boots show no such line. The likely cause
+is the MDP SMMU (`qcom,skip-init`) racing the bootloader's splash scanout. Being tested: a ramdisk that
+blacklists `msm` and `adv7511`. Without `msm` alone, `adv7511` keeps re-probing and `reboot` hangs.
+The KVM does not need the HDMI outputs; showing things on them, and games, will need a real fix.
 
 ## Packing
 
