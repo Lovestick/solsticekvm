@@ -55,7 +55,9 @@ PY
 D=arch/arm64/boot/dts/qcom
 cp "$SPL/dts/apq8096-mersive-sp8096.dts" $D/
 cp "$SPL/hdmi-capture/bridge-diagnostic.dtsi" $D/sp8096-hdmi-in.dtsi
-echo '#include "sp8096-hdmi-in.dtsi"' >> $D/apq8096-mersive-sp8096.dts
+cp "$SPL/hdmi-capture/camss-diagnostic.dtsi" $D/sp8096-camss.dtsi
+# The bridge file only wires the endpoints; the camss file turns &camss and &vfe_smmu on, so it goes last.
+printf '#include "%s"\n' sp8096-hdmi-in.dtsi sp8096-camss.dtsi >> $D/apq8096-mersive-sp8096.dts
 sed -i '0,/apq8096-db820c.dtb/s//apq8096-db820c.dtb apq8096-mersive-sp8096.dtb/' $D/Makefile
 cp "$SPL/config/sp8096_mainline_defconfig" arch/arm64/configs/
 touch ../.patched

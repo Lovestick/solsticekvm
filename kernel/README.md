@@ -19,7 +19,7 @@ From Solstice-Pod-Linux:
    driver ([patchwork 9427327](https://patchwork.kernel.org/project/linux-media/patch/44d2d84d-f18d-9c80-977f-8a2b8675e70a@xs4all.nl/)).
    Only the driver files are taken from that posting; the Kconfig and Makefile entries are ours.
 
-The board DTS includes `hdmi-capture/bridge-diagnostic.dtsi`, which wires the bridge to CAMSS and the I2S input.
+The board DTS includes `hdmi-capture/bridge-diagnostic.dtsi`, which wires the bridge to CAMSS and the I2S input. It also includes `hdmi-capture/camss-diagnostic.dtsi`, because the board DTS disables `&camss` and `&vfe_smmu` and the bridge file does not turn them back on.
 
 ## Building
 
