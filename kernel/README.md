@@ -31,7 +31,7 @@ CONFIG_ONLY=1 kernel/build.sh ~/solstice-build    # fetch, patch and check the c
 The build runs in a Debian container, so the host needs only Docker. `prepare-tree.sh` pins every source
 by commit or checksum. The default limits are 3 CPUs, 3 jobs and 8 GB of RAM (`CPUS`, `JOBS`, `MEM`).
 
-`prepare-tree.sh` resets `linux/` to the pinned commit on every run and refuses an `spl/` checkout that is
+`prepare-tree.sh` resets `linux/` to the pinned commit on every run (only a `linux/` it cloned itself; it refuses any other) and refuses an `spl/` checkout that is
 not at the pinned commit or has local changes, so a changed recipe is never skipped.
 
 ## Results on the pod (2026-12-11, RAM boot only)

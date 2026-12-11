@@ -13,6 +13,15 @@
 set -eu
 G=/sys/kernel/config/usb_gadget/kvm
 mode=${1:?usage: kvm-gadget.sh kvm [image] | debug | off}
+image=${2:-}
+
+# Check everything before unbinding, so a typo never drops a working console or keyboard.
+case "$mode" in kvm|debug|off) ;; *) echo "unknown mode: $mode" >&2; exit 2 ;; esac
+if [ -n "$image" ]; then
+	[ "$mode" = kvm ] || { echo "an image only goes with kvm mode" >&2; exit 2; }
+	[ -f "$image" ] && [ -r "$image" ] || { echo "cannot read image: $image" >&2; exit 2; }
+fi
+[ -n "$(ls /sys/class/udc 2>/dev/null)" ] || { echo "no USB device controller" >&2; exit 1; }
 
 mountpoint -q /sys/kernel/config || mount -t configfs configfs /sys/kernel/config
 mkdir -p "$G"
@@ -53,12 +62,12 @@ kvm)
 	# Absolute mouse: 6-byte reports (3 buttons, X and Y in 0..32767, wheel), so clicks land where the
 	# web page says without tracking the host's pointer acceleration.
 	hid mouse 0 0 6 '\x05\x01\x09\x02\xa1\x01\x09\x01\xa1\x00\x05\x09\x19\x01\x29\x03\x15\x00\x25\x01\x95\x03\x75\x01\x81\x02\x95\x01\x75\x05\x81\x03\x05\x01\x09\x30\x09\x31\x15\x00\x26\xff\x7f\x75\x10\x95\x02\x81\x02\x09\x38\x15\x81\x25\x7f\x75\x08\x95\x01\x81\x06\xc0\xc0'
-	if [ -n "${2:-}" ]; then
+	if [ -n "$image" ]; then
 		f="$G/functions/mass_storage.usb0"
 		mkdir -p "$f"
 		echo 1 > "$f/lun.0/removable"
 		echo 1 > "$f/lun.0/ro"
-		echo "$2" > "$f/lun.0/file"
+		echo "$image" > "$f/lun.0/file"
 		ln -s "$f" "$G/configs/c.1/"
 	fi
 	;;

@@ -8,7 +8,12 @@ SPL_COMMIT=d58d1acf5b4bbb7194cc9c396842b09f93ea763b      # Solstice-Pod-Linux, 2
 RFC_URL='https://patchwork.kernel.org/project/linux-media/patch/44d2d84d-f18d-9c80-977f-8a2b8675e70a@xs4all.nl/mbox/'
 RFC_SHA256=73e39d53921f9a88357d5f1007a4fd4e41c6ee70fe8f3230bf3d633b8bed99d8
 
-[ -d linux ] || git clone -q --depth 1 -b v6.12.22 https://github.com/gregkh/linux.git linux
+if [ ! -d linux ]; then
+  git clone -q --depth 1 -b v6.12.22 https://github.com/gregkh/linux.git linux
+  touch linux/.git/solsticekvm-owned
+fi
+# The reset and clean below discard everything in linux/, so only touch a clone this script made.
+[ -f linux/.git/solsticekvm-owned ] || { echo "linux/ was not cloned by this script; move it aside or use an empty workdir" >&2; exit 1; }
 [ "$(git -C linux rev-parse HEAD)" = "$KERNEL_COMMIT" ] || { echo "unexpected kernel commit" >&2; exit 1; }
 if [ ! -d spl ]; then
   git init -q spl
