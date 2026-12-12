@@ -15,11 +15,13 @@
   #status { font-variant-numeric: tabular-nums; }
   #status.bad { color: #f88; }
   #status.ok { color: #8d8; }
-  /* The picture fills the space under the toolbar, scaled to fit, letterboxed. */
-  main { flex: 1; position: relative; min-height: 0; overflow: hidden; }
-  #screen { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain;
-            outline: none; cursor: crosshair; user-select: none; -webkit-user-drag: none; }
-  #screen:focus { box-shadow: 0 0 0 2px #4a8; }
+  /* The script sizes the picture to the largest 16:9 box that fits under the toolbar (fit()), so this
+     does not rely on object-fit, which Firefox does not apply to MJPEG streams. */
+  main { flex: 1; display: flex; align-items: center; justify-content: center; min-height: 0; overflow: hidden; }
+  #screen { display: block; flex: none; width: 640px; height: 360px;
+            outline: 2px solid transparent; outline-offset: -2px;
+            cursor: crosshair; user-select: none; -webkit-user-drag: none; }
+  #screen:focus { outline-color: #4a8; }
   #hint { color: #888; }
 </style>
 </head>
@@ -140,16 +142,24 @@ document.getElementById("cad").onclick = () => {
 
 // Absolute mouse: X/Y 0..32767 across the picture.
 let buttons = 0, lastX = 0, lastY = 0;
-// The element fills <main>; the picture inside it is letterboxed (object-fit: contain), so map the
-// pointer to the picture's own rectangle, not the element's.
+// Size the picture to the largest box with the stream's aspect ratio that fits in <main>.
+const mainEl = document.querySelector("main");
+function fit() {
+  const nw = screen.naturalWidth || 1920, nh = screen.naturalHeight || 1080;
+  const r = mainEl.getBoundingClientRect();
+  const scale = Math.min(r.width / nw, r.height / nh);
+  screen.style.width = Math.max(1, Math.floor(nw * scale)) + "px";
+  screen.style.height = Math.max(1, Math.floor(nh * scale)) + "px";
+}
+new ResizeObserver(fit).observe(mainEl);
+addEventListener("resize", fit);
+fit();
+
+// The element is exactly the picture, so map the pointer across its rectangle.
 function pos(e) {
   const r = screen.getBoundingClientRect();
-  const nw = screen.naturalWidth || 1920, nh = screen.naturalHeight || 1080;
-  const scale = Math.min(r.width / nw, r.height / nh);
-  const w = nw * scale, h = nh * scale;
-  const left = r.left + (r.width - w) / 2, top = r.top + (r.height - h) / 2;
-  lastX = Math.round(Math.min(Math.max((e.clientX - left) / w, 0), 1) * 32767);
-  lastY = Math.round(Math.min(Math.max((e.clientY - top) / h, 0), 1) * 32767);
+  lastX = Math.round(Math.min(Math.max((e.clientX - r.left) / r.width, 0), 1) * 32767);
+  lastY = Math.round(Math.min(Math.max((e.clientY - r.top) / r.height, 0), 1) * 32767);
 }
 function sendMouse(wheel, coalesce) {
   mouseCh.send(hex([buttons, lastX & 255, lastX >> 8, lastY & 255, lastY >> 8, wheel]), coalesce);
@@ -167,7 +177,7 @@ screen.addEventListener("wheel", (e) => {
 }, { passive: false });
 
 screen.addEventListener("error", () => setStatus("no video (stream not running?)", false));
-screen.addEventListener("load", () => { if (statusEl.textContent === "connecting…") setStatus("video up", true); });
+screen.addEventListener("load", () => { fit(); if (statusEl.textContent === "connecting…") setStatus("video up", true); });
 </script>
 </body>
 </html>
