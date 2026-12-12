@@ -1,0 +1,6 @@
+# kvmd-nbd uses /dev/nbd15 (needs nbd loaded with nbds_max=16). From PiKVM's common.rules.
+ACTION!="remove", KERNEL=="nbd15", SUBSYSTEM=="block", \
+	GROUP="kvmd-nbd", \
+	SYMLINK+="kvmd-nbd", \
+	RUN+="/usr/bin/chgrp kvmd-nbd %S%p/disconnect", \
+	RUN+="/usr/bin/chmod g+w %S%p/disconnect"
