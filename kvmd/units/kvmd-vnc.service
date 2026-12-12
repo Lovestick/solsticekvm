@@ -1,0 +1,18 @@
+[Unit]
+Description=SolsticeKVM: PiKVM VNC server (kvmd-vnc), port 5900, kvmd login over VeNCrypt TLS
+After=kvmd.service
+Requires=kvmd.service
+ConditionPathExists=/etc/kvmd/default
+ConditionPathExists=/opt/kvmd/venv/bin/kvmd-vnc
+
+[Service]
+User=kvmd-vnc
+Group=kvmd-vnc
+Type=simple
+Restart=always
+RestartSec=3
+ExecStart=/opt/kvmd/venv/bin/kvmd-vnc --run
+TimeoutStopSec=3
+
+[Install]
+WantedBy=multi-user.target

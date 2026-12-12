@@ -214,7 +214,8 @@ do_uninstall() {
 	systemctl stop kvmd-nginx.service kvmd.service 2>/dev/null || true
 	remove_msd
 	say "Removing kvmd files"
-	for u in $KVMD_UNITS $EXTRA_UNITS; do rm -f "/etc/systemd/system/$u"; done
+	systemctl disable --now kvmd-vnc.service 2>/dev/null || true   # added by kvmd-extras.sh vnc
+	for u in $KVMD_UNITS $EXTRA_UNITS kvmd-vnc.service; do rm -f "/etc/systemd/system/$u"; done
 	systemctl daemon-reload
 	rm -f /etc/udev/rules.d/99-kvmd-pod.rules /etc/tmpfiles.d/kvmd.conf /root/kvmd-admin-password
 	udevadm control --reload

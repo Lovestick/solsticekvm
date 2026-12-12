@@ -22,3 +22,10 @@ Files: `main.yaml` (pod platform config), `99-kvmd-pod.rules` (HID device names)
 
 On the pod since 2026-12-12 (kvmd default, streamer patch). The kvmd-otg gadget and virtual
 media were added after that and need one reboot to take effect.
+
+## Extras (`kvmd-extras.sh`)
+
+- `ocr`: libtesseract and English data (about 30 MB on /). Enables kvmd's "select text from screen" and the crash watcher (`watch/`).
+- `vnc`: kvmd-vnc on port 5900. Log in with a kvmd user over VeNCrypt (TigerVNC works; plain VNC passwords stay off).
+- `wol MAC [BROADCAST] [NAME]`: a Wake-on-LAN button in kvmd's GPIO menu. The MAC stays in `/etc/kvmd/override.d` on the pod.
+- `remove ocr|vnc|wol` undoes each.
