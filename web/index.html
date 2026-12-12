@@ -39,13 +39,25 @@
 <main><img id="screen" tabindex="0" alt="Remote screen" draggable="false"></main>
 <script>
 "use strict";
-// Stream from uStreamer on the same host, port 8080. Token (if the server needs one) from #token=…
+// Token (if the server needs one) from #token=…. The video comes through kvm-hid at /stream,
+// which needs the cookie that /api/login sets; #stream=PORT reads uStreamer directly instead.
 const params = new URLSearchParams(location.hash.slice(1));
 const token = params.get("token") || "";
-const streamPort = params.get("stream") || "8080";
+const streamPort = params.get("stream");
 const screen = document.getElementById("screen");
 const statusEl = document.getElementById("status");
-screen.src = `${location.protocol}//${location.hostname}:${streamPort}/stream`;
+let videoRetry = 0;
+async function startVideo() {
+  if (streamPort) {
+    screen.src = `${location.protocol}//${location.hostname}:${streamPort}/stream?t=${Date.now()}`;
+    return;
+  }
+  try {
+    const r = await fetch("/api/login", { method: "POST", headers: token ? { "X-KVM-Token": token } : {} });
+    if (r.status === 403) { setStatus("wrong or missing token", false); return; }
+  } catch (e) { /* the image error below reports it and retries */ }
+  screen.src = `/stream?t=${Date.now()}`;
+}
 
 function setStatus(text, ok) {
   statusEl.textContent = text;
@@ -194,7 +206,12 @@ screen.addEventListener("wheel", (e) => {
   e.preventDefault();
 }, { passive: false });
 
-screen.addEventListener("error", () => setStatus("no video (stream not running?)", false));
+screen.addEventListener("error", () => {
+  if (statusEl.textContent !== "wrong or missing token") setStatus("no video, retrying…", false);
+  clearTimeout(videoRetry);
+  videoRetry = setTimeout(startVideo, 2000);
+});
+startVideo();
 screen.addEventListener("load", () => { fit(); if (statusEl.textContent === "connecting…") setStatus("video up", true); });
 </script>
 </body>
