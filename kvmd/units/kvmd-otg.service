@@ -1,0 +1,16 @@
+[Unit]
+Description=SolsticeKVM: PiKVM USB gadget (kvmd-otg) - keyboard, mice, virtual media
+After=sys-kernel-config.mount systemd-modules-load.service opt-kvmd.mount srv-userdata.mount
+Before=kvmd.service
+ConditionPathExists=/etc/kvmd/default
+ConditionPathExists=/opt/kvmd/venv/bin/kvmd-otg
+
+[Service]
+Type=oneshot
+ExecStart=/opt/kvmd/venv/bin/kvmd-otg start
+# No ExecStop: removing gadget functions at runtime hung the pod's kernel, so the gadget
+# is only built at boot and left alone until power-off.
+RemainAfterExit=true
+
+[Install]
+WantedBy=multi-user.target

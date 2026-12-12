@@ -1,16 +1,15 @@
 #!/bin/bash
-# Try PiKVM's kvmd on the pod alongside the SolsticeKVM page, without replacing it.
+# Run PiKVM's kvmd on the pod in place of the SolsticeKVM page, keeping the page as fallback.
 #
 #   sudo ./kvmd/kvmd-trial.sh install    # packages, Python 3.14 venv, kvmd, config, units (starts nothing)
-#   sudo ./kvmd/kvmd-trial.sh start      # stop the SolsticeKVM page and stream, start kvmd
-#   sudo ./kvmd/kvmd-trial.sh stop       # stop kvmd, bring the SolsticeKVM services back
-#   sudo ./kvmd/kvmd-trial.sh default    # start kvmd at boot instead of the page (falls back to the page)
-#   sudo ./kvmd/kvmd-trial.sh undefault  # start the SolsticeKVM page at boot again
+#   sudo ./kvmd/kvmd-trial.sh default    # from the next boot: kvmd-otg gadget + kvmd (+ virtual media)
+#   sudo ./kvmd/kvmd-trial.sh undefault  # from the next boot: the SolsticeKVM gadget and page again
 #   sudo ./kvmd/kvmd-trial.sh status
-#   sudo ./kvmd/kvmd-trial.sh uninstall  # remove everything install added (Debian packages stay)
+#   sudo ./kvmd/kvmd-trial.sh uninstall  # undefault, then remove what install added (packages stay)
 #
-# Until `default` is run, kvmd's units stay disabled and a reboot comes back as the
-# SolsticeKVM page. After `default`, the page still starts if kvmd's data area is missing.
+# Switching always takes a reboot: the USB gadget is built once at boot, because removing
+# gadget functions at runtime hung the pod's kernel. After `default`, the SolsticeKVM
+# gadget and page still start if kvmd's data area didn't mount.
 # Needs internet on the pod (Debian mirrors, PyPI, GitHub). Run from a checkout of this repo.
 set -euo pipefail
 
@@ -20,8 +19,10 @@ PY_VER=3.14
 PREFIX=/opt/kvmd
 REPO=$(cd "$(dirname "$0")/.." && pwd)
 SOLSTICE_UNITS="solsticekvm-gadget.service solsticekvm-stream.service solsticekvm-web.service"
-# kvmd uses the SolsticeKVM gadget as is; never tear that gadget down at runtime (it hung the pod).
-KVMD_UNITS="kvmd-nginx.service kvmd.service"
+KVMD_UNITS="kvmd-otg.service kvmd.service kvmd-nginx.service"
+MSD_IMAGE="$PREFIX/msd.img"     # virtual media storage, a sparse ext4 file on the data area
+MSD_SIZE=${MSD_SIZE:-4G}
+FSTAB_TAG="# solsticekvm: kvmd virtual media"
 
 say() { echo "== $*"; }
 die() { echo "error: $*" >&2; exit 1; }
@@ -136,56 +137,61 @@ do_install() {
 	udevadm control --reload
 	install -D -m 644 "$REPO/kvmd/tmpfiles.conf" /etc/tmpfiles.d/kvmd.conf
 	systemd-tmpfiles --create /etc/tmpfiles.d/kvmd.conf
-	rm -f /etc/systemd/system/kvmd-otg.service   # from an earlier version of this trial
 	for u in $KVMD_UNITS; do install -m 644 "$REPO/kvmd/units/$u" "/etc/systemd/system/$u"; done
 	systemctl daemon-reload
 
 	say "Config check"
 	"$PREFIX/venv/bin/kvmd" -m >/dev/null && echo "kvmd config OK"
-	say "Installed. Nothing started. Next: $0 start   (admin password in /root/kvmd-admin-password)"
+	say "Installed. Nothing started. Next: $0 default, then reboot   (admin password in /root/kvmd-admin-password)"
 }
 
-do_start() {
-	[ -e /etc/systemd/system/kvmd.service ] || die "not installed"
-	say "Starting kvmd (this stops the SolsticeKVM page and stream; the gadget stays)"
-	# Only one program can hold the capture device and write to the HID gadget.
-	systemctl stop solsticekvm-web.service solsticekvm-stream.service
-	systemctl start kvmd-nginx.service
-	sleep 3
-	do_status
+setup_msd() {
+	if [ ! -e "$MSD_IMAGE" ]; then
+		say "Virtual media storage: $MSD_SIZE sparse ext4 file $MSD_IMAGE"
+		truncate -s "$MSD_SIZE" "$MSD_IMAGE"
+		mkfs.ext4 -q -L kvmd-msd -m 0 "$MSD_IMAGE"
+	fi
+	mkdir -p /var/lib/kvmd/msd
+	if ! grep -qF "$FSTAB_TAG" /etc/fstab; then
+		printf '%s\n%s %s ext4 loop,nofail,x-systemd.requires-mounts-for=%s,X-kvmd.otgmsd-user=kvmd 0 0\n' \
+			"$FSTAB_TAG" "$MSD_IMAGE" /var/lib/kvmd/msd "$PREFIX" >> /etc/fstab
+	fi
+	echo "kvmd ALL=(ALL) NOPASSWD: $PREFIX/venv/bin/kvmd-helper-otgmsd-remount" > /etc/sudoers.d/kvmd.tmp
+	visudo -cqf /etc/sudoers.d/kvmd.tmp && mv /etc/sudoers.d/kvmd.tmp /etc/sudoers.d/kvmd
+	chmod 440 /etc/sudoers.d/kvmd
+	systemctl daemon-reload
+	mountpoint -q /var/lib/kvmd/msd || mount /var/lib/kvmd/msd
 }
 
-do_stop() {
-	[ ! -e /etc/kvmd/default ] || die "kvmd is the boot default; run '$0 undefault' first"
-	say "Stopping kvmd and restoring the SolsticeKVM services"
-	systemctl stop $KVMD_UNITS kvmd-otg.service 2>/dev/null || true
-	systemctl start $SOLSTICE_UNITS
-	do_status
+remove_msd() {
+	umount /var/lib/kvmd/msd 2>/dev/null || true
+	sed -i "/^$FSTAB_TAG\$/,+1d" /etc/fstab
+	rm -f /etc/sudoers.d/kvmd
 }
 
-FALLBACK_UNITS="solsticekvm-stream.service solsticekvm-web.service"
+FALLBACK_UNITS="$SOLSTICE_UNITS"
 
 do_default() {
 	[ -x "$PREFIX/venv/bin/kvmd" ] || die "not installed"
-	say "Making kvmd the boot default (SolsticeKVM page as fallback)"
+	say "Making kvmd the boot default (SolsticeKVM gadget and page as fallback)"
+	setup_msd
 	for u in $FALLBACK_UNITS; do
 		install -D -m 644 "$REPO/kvmd/solsticekvm-fallback.conf" "/etc/systemd/system/$u.d/kvmd-fallback.conf"
 	done
 	for u in $KVMD_UNITS; do install -m 644 "$REPO/kvmd/units/$u" "/etc/systemd/system/$u"; done
 	touch /etc/kvmd/default
 	systemctl daemon-reload
-	systemctl enable kvmd.service kvmd-nginx.service
-	systemctl is-active -q kvmd.service || do_start
-	do_status
+	systemctl enable $KVMD_UNITS
+	say "Done. Reboot to switch (sudo reboot). Nothing was restarted now."
 }
 
 do_undefault() {
-	say "Making the SolsticeKVM page the boot default again"
+	say "Making the SolsticeKVM gadget and page the boot default again"
 	rm -f /etc/kvmd/default
-	systemctl disable kvmd.service kvmd-nginx.service 2>/dev/null || true
-	for u in $FALLBACK_UNITS; do rm -rf "/etc/systemd/system/$u.d/kvmd-fallback.conf"; done
+	systemctl disable $KVMD_UNITS 2>/dev/null || true
+	for u in $FALLBACK_UNITS; do rm -f "/etc/systemd/system/$u.d/kvmd-fallback.conf"; done
 	systemctl daemon-reload
-	say "Done. kvmd keeps running until '$0 stop' or a reboot."
+	say "Done. Reboot to switch (sudo reboot)."
 }
 
 do_status() {
@@ -195,9 +201,11 @@ do_status() {
 
 do_uninstall() {
 	[ ! -e /etc/kvmd/default ] || do_undefault
-	do_stop
+	[ -e /sys/kernel/config/usb_gadget/kvmd ] && die "kvmd's gadget is live: reboot first, then uninstall"
+	systemctl stop kvmd-nginx.service kvmd.service 2>/dev/null || true
+	remove_msd
 	say "Removing kvmd files"
-	for u in $KVMD_UNITS kvmd-otg.service; do rm -f "/etc/systemd/system/$u"; done
+	for u in $KVMD_UNITS; do rm -f "/etc/systemd/system/$u"; done
 	systemctl daemon-reload
 	rm -f /etc/udev/rules.d/99-kvmd-pod.rules /etc/tmpfiles.d/kvmd.conf /root/kvmd-admin-password
 	udevadm control --reload
@@ -212,11 +220,9 @@ do_uninstall() {
 
 case "${1:-}" in
 	install) do_install ;;
-	start) do_start ;;
-	stop) do_stop ;;
 	default) do_default ;;
 	undefault) do_undefault ;;
 	status) do_status ;;
 	uninstall) do_uninstall ;;
-	*) sed -n '2,11p' "$0"; exit 2 ;;
+	*) sed -n '2,9p' "$0"; exit 2 ;;
 esac
