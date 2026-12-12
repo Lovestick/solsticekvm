@@ -32,5 +32,9 @@ LINK
 echo "pinned $ifc ($path) to $mac from the next boot: $F"
 # A NetworkManager profile with its own cloned MAC would override this; show any.
 if command -v nmcli >/dev/null 2>&1; then
-	nmcli -g NAME,802-3-ethernet.cloned-mac-address connection show 2>/dev/null | grep -v ':$' || true
+	nmcli -g UUID,TYPE connection show 2>/dev/null | while IFS=: read -r uuid type; do
+		[ "$type" = 802-3-ethernet ] || continue
+		c=$(nmcli -g connection.id,802-3-ethernet.cloned-mac-address connection show "$uuid" 2>/dev/null | tr '\n' ' ')
+		case "$c" in *:*:*) echo "NetworkManager profile with its own MAC setting: $c" ;; esac
+	done
 fi

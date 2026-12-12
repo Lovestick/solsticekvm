@@ -5,3 +5,5 @@
 out/
 work/
 backup/
+__pycache__/
+*.pyc
