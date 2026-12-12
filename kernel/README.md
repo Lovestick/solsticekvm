@@ -65,6 +65,7 @@ backtrace never answers. RAM-boot tests on 2026-12-11, logged over the USB conso
 | 12 | `initcall_debug` | stalled on boot 2: `qcom_rmtfs_mem_init` never returned |
 | 13 | `rmtfs_mem` blocked | 12 OK, then a different hang (below) |
 | 14 | `rmtfs_mem` and `venus_core`/`venus_dec`/`venus_enc` blocked, heatsink fitted | 30 of 30 OK |
+| 15 | release kernel (no `initcall_debug`), `rmtfs` and `venus` disabled in the DTB, no modprobe blocks | 20 of 20 OK |
 
 **Cause of the common stall:** the `initcall_debug` log shows `qcom_rmtfs_mem_init` starting and never
 returning in the stalled boot (in good boots it finishes in about 3 ms). The probe's one call out of Linux
@@ -72,7 +73,7 @@ is `qcom_scm_assign_mem()`, which hands the region to the modem (`qcom,vmid` = M
 through TrustZone, so that call is the likely place it hangs. The log does not trace inside the probe, so
 this is inferred, not observed. The pod has no use for the modem's remote file
 system, so `sp8096-no-rmtfs.dtsi` disables the node. The tested equivalent was blocking the module
-(`install rmtfs_mem /bin/false` in modprobe.d); the device-tree form is not yet boot-tested.
+(`install rmtfs_mem /bin/false` in modprobe.d); test 15 boot-tested the device-tree form.
 The `TLB sync timed out` lines seen in one earlier stall were a symptom of the dead CPU, not the cause.
 
 **Second hang:** with `rmtfs_mem` blocked, 1 boot in 13 hung at 8.85 s with a different signature: the console
@@ -80,7 +81,8 @@ stopped completely and no RCU report printed. In flight: `venus_core`, `hci_uart
 `snd_soc_apq8096`, `videodev`, `bluetooth`. Suspect: `venus_core`, which also makes TrustZone (PAS) calls
 when it loads firmware. Test 14 blocked `rmtfs_mem` and the Venus modules together, with the same kernel and logging as test 13: 30 of 30 boots were clean. A 1-in-13 hang would give 30 clean boots only about 9% of the time, so Venus is the likely cause, though not proven. Blocking it costs the hardware video encoder; the KVM can stream MJPEG without it.
 `sp8096-no-venus.dtsi` disables the node in the device tree; like the `rmtfs_mem` one, that form is
-not yet boot-tested (test 15 will check both).
+boot-tested in test 15: on all 20 boots `/proc/device-tree` showed both nodes `disabled` and neither
+module loaded.
 
 Temperatures were logged once per boot, not at the moment of a stall: 40 to 53 °C with the heatsink fitted,
 51 to 56 °C without it. Stalls happened at both, and test 14 ran 30 clean boots at 50 to 53 °C, so heat
