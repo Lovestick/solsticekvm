@@ -22,3 +22,26 @@ Files: `main.yaml` (pod platform config), `99-kvmd-pod.rules` (HID device names)
 
 On the pod since 2026-12-12 (kvmd default, streamer patch). The kvmd-otg gadget and virtual
 media were added after that and need one reboot to take effect.
+
+## Space for /opt/kvmd
+
+The pod's `/` is only 2 GB. Its spare `userdata` partition (`/dev/mmcblk0p46`, about 7 GB,
+left over from the stock firmware) holds kvmd and the virtual media image. Check it with
+`lsblk -f`. If it holds stock data you don't need, `sudo mkfs.ext4 -L kvmdata /dev/mmcblk0p46`
+erases it. Then mount it before `install`:
+
+    sudo mkdir -p /srv/userdata /opt/kvmd
+    echo '/dev/mmcblk0p46 /srv/userdata ext4 defaults,nofail 0 2' | sudo tee -a /etc/fstab
+    sudo mount /srv/userdata && sudo mkdir -p /srv/userdata/kvmd
+    echo '/srv/userdata/kvmd /opt/kvmd none bind,nofail,x-systemd.requires-mounts-for=/srv/userdata 0 0' | sudo tee -a /etc/fstab
+    sudo mount /opt/kvmd
+
+`nofail` keeps the pod booting if the partition is missing. The fallback page then starts
+instead of kvmd.
+
+## Extras (`kvmd-extras.sh`)
+
+- `ocr`: libtesseract and English data (about 55 MB on /). Enables kvmd's "select text from screen" and the crash watcher (`watch/`).
+- `vnc`: kvmd-vnc on port 5900. Log in with a kvmd user over VeNCrypt (TigerVNC works; plain VNC passwords stay off).
+- `wol [MAC [BROADCAST [NAME]]]`: a Wake-on-LAN button in kvmd's GPIO menu. Without arguments it uses `TARGET_MAC`, `TARGET_BROADCAST` and `TARGET_NAME` from `/etc/solsticekvm/solsticekvm.conf`. The MAC stays on the pod.
+- `remove ocr|vnc|wol` undoes each.

@@ -1,0 +1,20 @@
+# /etc/solsticekvm/solsticekvm.conf - your site's settings for the optional SolsticeKVM
+# features. Copied here by watch/watch.sh install (or by hand); local to your pod, never
+# commit your copy. After editing:
+#   sudo ./kvmd/kvmd-extras.sh wol             # re-applies the Wake-on-LAN button
+#   sudo systemctl restart solsticekvm-watch   # re-reads the crash-watcher settings
+
+# The machine the KVM controls.
+TARGET_NAME=server               # shown on the Wake-on-LAN button and in alerts
+TARGET_MAC=                      # its wired NIC's MAC, aa:bb:cc:dd:ee:ff (empty = no WoL button)
+TARGET_BROADCAST=255.255.255.255 # your LAN's broadcast address, e.g. 192.168.0.255
+
+# Crash alerts through ntfy (https://ntfy.sh or your own server). Empty = log only.
+NTFY_URL=                        # e.g. https://ntfy.sh/<long-random-topic>
+NTFY_TOKEN=                      # access token, only for a protected server
+
+# Crash watcher.
+WATCH_INTERVAL=60                # seconds between screen checks (only when there is a signal)
+NETCONSOLE_PORT=6666             # UDP port for netconsole from the target (0 = off)
+SYSLOG_PORT=0                    # UDP port for plain syslog (514 to turn on)
+ALERT_COOLDOWN=1800              # seconds before the same source alerts again

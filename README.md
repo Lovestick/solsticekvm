@@ -6,6 +6,7 @@ Turn a retired **Mersive Solstice Pod Gen3 (SP8096)** into a network **IP-KVM**:
 - **Keyboard/mouse out:** front USB-C port as a USB HID gadget (configfs `f_hid`), plugged into the machine being controlled.
 - **Network + power:** single PoE+ cable.
 - **HDMI outputs** stay free for a local dashboard or, later, a retro-gaming mode.
+- **Software:** [PiKVM's kvmd](https://github.com/pikvm/kvmd) web UI on Debian 12, with pod-specific setup and extras.
 
 Built on the community SP8096 work:
 [Solstice-Pod-Linux](https://github.com/NotADevIAmaMeatPopsicle/Solstice-Pod-Linux),
@@ -14,21 +15,118 @@ Built on the community SP8096 work:
 [erikb-lab/solstice-pod-gen3-androidtv](https://github.com/erikb-lab/solstice-pod-gen3-androidtv).
 This project is unaffiliated with Mersive.
 
+## What you get
+
+- **PiKVM's web UI (kvmd)** over HTTPS with a login: live video, keyboard and mouse, paste as
+  keystrokes, shortcuts, virtual media (boot the target from an ISO or image), screenshots
+  and the mouse jiggler. The old SolsticeKVM page stays as an automatic fallback.
+- **Pod health:** hardware watchdog, reboot on kernel panic, logs kept across reboots and a
+  capture check that rebuilds the HDMI pipeline if the stream loses a live signal.
+- **Optional extras:** Wake-on-LAN button, VNC server, text recognition (OCR) and a crash
+  watcher that sends phone alerts through [ntfy](https://ntfy.sh) when the target shows a
+  kernel panic or sends one over netconsole.
+- **Not yet:** hardware H.264 (parked, see [issue 10](https://github.com/Lovestick/solsticekvm/issues/10)).
+  Video is MJPEG at 15 fps by default, with unchanged frames skipped to keep the SoC cool.
+
+## What you need
+
+- A Mersive Solstice Pod Gen3 (SP8096) **with its heatsink fitted**.
+- PoE+ (802.3at) or the pod's power supply, plus a wired network.
+- An HDMI cable from the target machine to the pod's **front HDMI input**, and a USB-C
+  cable from the pod's **front USB-C port** to the target (keyboard, mouse, virtual media).
+- A Linux PC with `fastboot` and `adb` for the one-time flashing, and Docker if you build
+  the kernel yourself.
+- The first entry to fastboot needs the case opened to reach the internal VOL- button
+  (see the [Solstice Pod Hub](https://notadeviamameatpopsicle.github.io/Solstice-Pod-Hub/)).
+
+## Install guide
+
+Every step can be undone. Read [Safety](#safety) first.
+
+1. **Back up the pod.** Take a full factory backup from a RAM-booted TWRP before writing
+   anything: [docs/backup.md](docs/backup.md).
+2. **Install Debian.** Flash the
+   [Solstice-Pod-Linux](https://github.com/NotADevIAmaMeatPopsicle/Solstice-Pod-Linux)
+   Debian 12 image to `boot` and `system`, following its guide. Log in as `pod` and
+   **change the default password**.
+3. **Install the KVM kernel.** Build it ([kernel/README.md](kernel/README.md)), RAM-boot it
+   once with `fastboot boot`, then flash it ([install/README.md](install/README.md#2-kernel-the-boot-partition)).
+   It adds HDMI-in and the USB gadget, and it disables two drivers that froze this SoC at boot.
+4. **Install the SolsticeKVM base.** HDMI capture setup, tools and the fallback page:
+   [install/README.md](install/README.md#1-userland-the-pods-debian).
+5. **Install kvmd** and make it the default: [kvmd/README.md](kvmd/README.md). It needs
+   about 1.2 GB for `/opt/kvmd`. On the pod, mount the spare `userdata` partition there first, because `/`
+   is only 2 GB ([how](kvmd/README.md#space-for-optkvmd)).
+
+       sudo ./kvmd/kvmd-trial.sh install
+       sudo ./kvmd/kvmd-trial.sh default
+       sudo reboot
+
+   Open `https://<pod>/` and log in as `admin` with the password in
+   `/root/kvmd-admin-password`. Change it with
+   `sudo /opt/kvmd/venv/bin/kvmd-htpasswd set admin`.
+6. **Add pod health** (recommended): `sudo ./health/health.sh install`, then reboot once
+   ([health/README.md](health/README.md)).
+7. **Set your site settings** (for the extras), then add what you want:
+
+       sudo install -m 600 install/solsticekvm.conf.example /etc/solsticekvm/solsticekvm.conf
+       sudoedit /etc/solsticekvm/solsticekvm.conf   # TARGET_NAME, TARGET_MAC, NTFY_URL, ...
+       sudo ./kvmd/kvmd-extras.sh wol               # Wake-on-LAN button
+       sudo ./kvmd/kvmd-extras.sh vnc               # VNC on port 5900
+       sudo ./kvmd/kvmd-extras.sh ocr               # text recognition (needed by the watcher)
+       sudo ./watch/watch.sh install                # crash watcher, then: sudo ./watch/watch.sh test
+
+   See [kvmd/README.md](kvmd/README.md#extras-kvmd-extrassh) and [watch/README.md](watch/README.md).
+
+Copy files to the pod with Unix line endings. On Windows, use `git -c core.autocrlf=false`
+or `git archive`.
+
+## Configuration
+
+PiKVM has no settings page for its configuration. The web UI changes only per-session
+things (stream quality and fps, keyboard and mouse options) and runs actions (GPIO
+buttons, virtual media uploads). Everything else is YAML, edited over SSH:
+
+| What | Where | Apply with |
+| --- | --- | --- |
+| kvmd settings (stream, HID, GPIO, OCR, VNC...) | `/etc/kvmd/override.yaml` or a file in `/etc/kvmd/override.d/`. Never edit `main.yaml`, which the installer owns | `sudo systemctl restart kvmd kvmd-nginx` |
+| kvmd users and passwords | `sudo /opt/kvmd/venv/bin/kvmd-htpasswd list / set / del` | immediate |
+| Your site's target, Wake-on-LAN and alert settings | `/etc/solsticekvm/solsticekvm.conf` (template: [install/solsticekvm.conf.example](install/solsticekvm.conf.example)) | `kvmd-extras.sh wol`, `systemctl restart solsticekvm-watch` |
+| Fallback page access code | `/etc/solsticekvm/token` | `systemctl restart solsticekvm-web` |
+
+Check a kvmd change before restarting with `sudo /opt/kvmd/venv/bin/kvmd -m`, which prints
+the merged config or the error.
+
+## Remote access
+
+Don't expose the pod to the internet. Reach it through a VPN that routes to your LAN
+(WireGuard, Tailscale or similar). kvmd's HTTPS and login then work as they do at home.
+
 ## Status
 
 | Piece | State |
 | --- | --- |
-| Fastboot access + full factory backup | Done (see [docs/backup.md](docs/backup.md)) |
-| Linux 6.12.22 kernel with HDMI-in + HID gadget | In progress ([kernel/](kernel/)) |
-| RAM-boot test (`fastboot boot`, nothing flashed) | Not started |
-| Video stream + web KVM UI | Not started |
-| Install to eMMC as default boot | Not started |
+| Fastboot access, factory backup | Done ([docs/backup.md](docs/backup.md)) |
+| Linux 6.12.22 KVM kernel (HDMI-in, USB gadget, boot-freeze fixes) | Done, flashed as default boot |
+| kvmd web UI, virtual media, fallback page | Done |
+| Watchdog, persistent logs, capture health | Done |
+| Wake-on-LAN, VNC, OCR, crash alerts | Done |
+| Hardware H.264 (Venus) | Parked ([issue 10](https://github.com/Lovestick/solsticekvm/issues/10)) |
 | Retro-gaming / dashboard mode on HDMI out | Later |
+
+What's next: [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ## Layout
 
-- `kernel/` — patch order, KVM config fragment, Docker-based cross build.
-- `docs/` — hardware access, backup procedure, safety notes, [feature roadmap](docs/ROADMAP.md).
+| Folder | What |
+| --- | --- |
+| `kernel/` | Patch order, KVM config fragment, device-tree fixes, Docker-based cross build |
+| `install/` | SolsticeKVM base: bundle, installer, units, site-config template |
+| `capture/`, `gadget/`, `web/` | HDMI-in setup, legacy USB gadget, fallback page and HID helper |
+| `kvmd/` | kvmd installer, pod config, units, ustreamer patch, extras |
+| `health/` | Watchdog, journal, panic reboot, capture health check |
+| `watch/` | Crash watcher (screen OCR, netconsole, ntfy) |
+| `docs/` | Backup procedure, kvmd spike notes, roadmap |
 
 ## Acknowledgements
 
@@ -44,7 +142,8 @@ is installed from its own packages.
 | [Solstice-Pod-Android](https://github.com/NotADevIAmaMeatPopsicle/Solstice-Pod-Android) and [Solstice Pod Hub](https://notadeviamameatpopsicle.github.io/Solstice-Pod-Hub/) | Hardware documentation, flashing know-how | Apache-2.0 |
 | [erikb-lab/solstice-pod-gen3-androidtv](https://github.com/erikb-lab/solstice-pod-gen3-androidtv) | Original pod research, TWRP used for the backup | MIT |
 | [µStreamer](https://github.com/pikvm/ustreamer) from the [PiKVM](https://pikvm.org/) project | MJPEG video streaming | GPL-3.0 |
-| [kvmd](https://github.com/pikvm/kvmd) from the PiKVM project | Being evaluated as the KVM web UI and daemon (see [roadmap](docs/ROADMAP.md)) | GPL-3.0 |
+| [kvmd](https://github.com/pikvm/kvmd) from the PiKVM project | KVM web UI and daemon, installed from its own source | GPL-3.0 |
+| [Tesseract](https://github.com/tesseract-ocr/tesseract) | OCR, from Debian packages | Apache-2.0 |
 | [ESP-KVM](https://github.com/espkvm/espkvm) | Feature ideas for the roadmap (no code used) | Apache-2.0 |
 
 Project names are used only to give credit. This project is not affiliated with or
@@ -56,6 +155,8 @@ endorsed by PiKVM, ESP-KVM or Mersive.
 - Never overwrite `persist`, `modem`, `bluetooth`/`bt_firmware`, `modemst1/2`, `fsg`, `aboot`.
 - Run with the heatsink seated. Without it the SoC hit 82 °C within seconds under load.
 - Default Debian login on the community images is `pod`/`pod`: change it before exposing a KVM.
+- Never tear down the USB gadget while the pod runs (removing gadget functions live hung its kernel). Switching between kvmd and the fallback always takes a reboot.
+- Keep site details (IPs, MACs, tokens, ntfy topics) in `/etc` on the pod, never in a fork of this repository.
 
 No vendor blobs, firmware, or partition images are stored in this repository.
 

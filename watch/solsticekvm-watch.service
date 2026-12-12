@@ -1,0 +1,14 @@
+[Unit]
+Description=SolsticeKVM: crash watcher (screen OCR + netconsole/syslog receiver, alerts via ntfy)
+After=kvmd.service network-online.target
+Wants=network-online.target
+ConditionPathExists=/opt/kvmd/venv/bin/python3
+
+[Service]
+ExecStart=/opt/kvmd/venv/bin/python3 /usr/local/lib/solsticekvm/screen-watch.py
+Restart=always
+RestartSec=10
+Nice=10
+
+[Install]
+WantedBy=multi-user.target
