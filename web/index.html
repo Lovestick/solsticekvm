@@ -195,9 +195,18 @@ function sendMouse(wheel, coalesce) {
   mouseCh.send(hex([buttons, lastX & 255, lastX >> 8, lastY & 255, lastY >> 8, wheel]), coalesce);
 }
 const BTN = { 0: 1, 2: 2, 1: 4 };
-screen.addEventListener("mousemove", (e) => { pos(e); sendMouse(0, true); });
-screen.addEventListener("mousedown", (e) => { screen.focus(); pos(e); buttons |= BTN[e.button] || 0; sendMouse(0); e.preventDefault(); });
-screen.addEventListener("mouseup", (e) => { pos(e); buttons &= ~(BTN[e.button] || 0); sendMouse(0); e.preventDefault(); });
+// Pointer events with capture: a button released outside the picture (or a cancelled
+// pointer) still sends the release, so the host is never left with a button held down.
+screen.addEventListener("pointermove", (e) => { pos(e); sendMouse(0, true); });
+screen.addEventListener("pointerdown", (e) => {
+  screen.focus(); pos(e); buttons |= BTN[e.button] || 0; sendMouse(0);
+  try { screen.setPointerCapture(e.pointerId); } catch (_) {}
+  e.preventDefault();
+});
+screen.addEventListener("pointerup", (e) => { pos(e); buttons &= ~(BTN[e.button] || 0); sendMouse(0); e.preventDefault(); });
+screen.addEventListener("pointercancel", () => { buttons = 0; sendMouse(0); });
+screen.addEventListener("lostpointercapture", () => { if (buttons) { buttons = 0; sendMouse(0); } });
+screen.addEventListener("dragstart", (e) => e.preventDefault());
 screen.addEventListener("contextmenu", (e) => e.preventDefault());
 screen.addEventListener("wheel", (e) => {
   pos(e);

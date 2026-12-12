@@ -151,8 +151,11 @@ do_install() {
 setup_msd() {
 	if [ ! -e "$MSD_IMAGE" ]; then
 		say "Virtual media storage: $MSD_SIZE sparse ext4 file $MSD_IMAGE"
-		truncate -s "$MSD_SIZE" "$MSD_IMAGE"
-		mkfs.ext4 -q -L kvmd-msd -m 0 "$MSD_IMAGE"
+		# Build at a temporary path so an interrupted mkfs never leaves a half-made image.
+		rm -f "$MSD_IMAGE.tmp"
+		truncate -s "$MSD_SIZE" "$MSD_IMAGE.tmp"
+		mkfs.ext4 -q -L kvmd-msd -m 0 "$MSD_IMAGE.tmp"
+		mv "$MSD_IMAGE.tmp" "$MSD_IMAGE"
 	fi
 	mkdir -p /var/lib/kvmd/msd
 	if ! grep -qF "$FSTAB_TAG" /etc/fstab; then
