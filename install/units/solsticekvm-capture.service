@@ -9,7 +9,7 @@ Environment=LD_LIBRARY_PATH=/usr/local/lib/solsticekvm/lib
 Environment=V4L2CTL=/usr/local/lib/solsticekvm/v4l2-ctl
 Environment=MEDIACTL=/usr/local/lib/solsticekvm/media-ctl
 # Fails while the HDMI source is off or unplugged; keep trying every 30 s.
-ExecStart=/bin/sh /usr/local/lib/solsticekvm/hdmi-setup.sh
+ExecStart=/bin/bash /usr/local/lib/solsticekvm/hdmi-setup.sh
 Restart=on-failure
 RestartSec=30
 
