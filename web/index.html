@@ -30,6 +30,8 @@
   <strong>Pod KVM</strong>
   <span id="hint">Click the picture to type into it. Esc twice releases the keyboard.</span>
   <span class="grow"></span>
+  <button id="vt1" title="Switch the host to text console 1 (Ctrl+Alt+F1)">Console 1</button>
+  <button id="vt2" title="Switch the host to text console 2 (Ctrl+Alt+F2)">Console 2</button>
   <button id="cad" title="Send Ctrl+Alt+Delete">Ctrl+Alt+Del</button>
   <button id="release" title="Release all keys and buttons">Release all</button>
   <span id="status">connecting…</span>
@@ -50,8 +52,20 @@ function setStatus(text, ok) {
   statusEl.className = ok ? "ok" : "bad";
 }
 
+// Status per channel. The keyboard decides the colour; a mouse the host is not reading is
+// normal in a text console (nothing there uses a mouse), so it is only mentioned.
+const chState = { kbd: "", mouse: "" };
+function showStatus() {
+  const k = chState.kbd, m = chState.mouse;
+  if (k === "fatal" || m === "fatal") return;
+  if (k === "ok") setStatus(m === "idle" ? "keyboard connected · mouse not in use by host" : "connected", true);
+  else if (k === "idle") setStatus("keyboard: host not reading (cable out or asleep?)", false);
+  else if (m === "ok") setStatus("mouse connected", true);
+  else if (m === "idle") setStatus("mouse not in use by host (normal in a text console)", true);
+}
+
 // One in-flight request per channel, so reports arrive in order. Mouse moves are coalesced.
-function channel(url) {
+function channel(name, url) {
   let busy = false, queue = [];
   async function pump() {
     if (busy || !queue.length) return;
@@ -59,10 +73,10 @@ function channel(url) {
     const { body } = queue.shift();
     try {
       const r = await fetch(url, { method: "POST", body, headers: token ? { "X-KVM-Token": token } : {} });
-      if (r.status === 204) setStatus("connected", true);
-      else if (r.status === 503) setStatus("host not reading (cable out or asleep?)", false);
-      else if (r.status === 403) setStatus("wrong or missing token", false);
-      else setStatus(`error ${r.status}`, false);
+      if (r.status === 204) { chState[name] = "ok"; showStatus(); }
+      else if (r.status === 503) { chState[name] = "idle"; showStatus(); }
+      else if (r.status === 403) { chState[name] = "fatal"; setStatus("wrong or missing token", false); }
+      else { chState[name] = "fatal"; setStatus(`error ${r.status}`, false); }
     } catch (e) {
       setStatus("pod not reachable", false);
     }
@@ -78,7 +92,7 @@ function channel(url) {
     },
   };
 }
-const kbdCh = channel("/api/kbd"), mouseCh = channel("/api/mouse");
+const kbdCh = channel("kbd", "/api/kbd"), mouseCh = channel("mouse", "/api/mouse");
 const hex = (bytes) => bytes.map((b) => (b & 255).toString(16).padStart(2, "0")).join("");
 
 // KeyboardEvent.code -> HID usage (keyboard page 0x07).
@@ -135,10 +149,14 @@ screen.addEventListener("keydown", (e) => {
 screen.addEventListener("keyup", (e) => { keyUp(e.code); e.preventDefault(); });
 screen.addEventListener("blur", releaseAll);
 document.getElementById("release").onclick = releaseAll;
-document.getElementById("cad").onclick = () => {
-  mods = 1 | 4; keys = [0x4c]; sendKbd();
+// Buttons for key combinations the browser or OS may keep for itself.
+function combo(m, key) {
+  mods = m; keys = [key]; sendKbd();
   setTimeout(() => { mods = 0; keys = []; sendKbd(); }, 100);
-};
+}
+document.getElementById("cad").onclick = () => combo(1 | 4, 0x4c);   // Ctrl+Alt+Delete
+document.getElementById("vt1").onclick = () => combo(1 | 4, 0x3a);   // Ctrl+Alt+F1
+document.getElementById("vt2").onclick = () => combo(1 | 4, 0x3b);   // Ctrl+Alt+F2
 
 // Absolute mouse: X/Y 0..32767 across the picture.
 let buttons = 0, lastX = 0, lastY = 0;

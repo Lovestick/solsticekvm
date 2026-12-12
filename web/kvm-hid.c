@@ -17,6 +17,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <limits.h>
+#include <poll.h>
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -34,6 +35,7 @@ static const char *mouse_path = "/dev/hidg1";
 static const char *web_dir = "/usr/local/share/solsticekvm/web";
 static char token[128];
 static int kbd_fd = -1, mouse_fd = -1;
+static int kbd_stalled, mouse_stalled;
 
 static int hexval(char c)
 {
@@ -77,15 +79,30 @@ static int open_hid(int *fd, const char *path)
 	return *fd;
 }
 
-/* Write one report. Returns HTTP status. */
-static int write_report(int *fd, const char *path, const unsigned char *r, size_t len)
+/* Write one report. Returns HTTP status. *stalled remembers a device the host is not polling. */
+static int write_report(int *fd, int *stalled, const char *path, const unsigned char *r, size_t len)
 {
 	if (open_hid(fd, path) < 0)
 		return 503;
 	ssize_t w = write(*fd, r, len);
 
-	if (w == (ssize_t)len)
+	/* The gadget holds one report at a time until the host polls it (about every 1 to 10 ms).
+	 * Wait briefly for the previous one to go, so quick key combinations are not dropped. A
+	 * device the host never polls (Linux polls only while something has it open, so a mouse in
+	 * a text console is not polled) gets no wait once it has stalled, so it cannot hold up the
+	 * keyboard: this server handles one request at a time. */
+	if (w < 0 && errno == EAGAIN) {
+		struct pollfd p = { .fd = *fd, .events = POLLOUT };
+
+		if (poll(&p, 1, *stalled ? 0 : 50) == 1 && (p.revents & POLLOUT))
+			w = write(*fd, r, len);
+		else
+			*stalled = 1;
+	}
+	if (w == (ssize_t)len) {
+		*stalled = 0;
 		return 204;
+	}
 	if (w < 0 && (errno == EAGAIN || errno == ESHUTDOWN || errno == EPIPE)) {
 		if (errno != EAGAIN) {	/* host went away: reopen next time */
 			close(*fd);
@@ -125,8 +142,8 @@ static void api_cb(struct evhttp_request *req, void *arg)
 		return reply(req, 403, "Forbidden");
 	if (read_report(req, r, len) < 0)
 		return reply(req, 400, "Bad Request");
-	int code = is_kbd ? write_report(&kbd_fd, kbd_path, r, len)
-			  : write_report(&mouse_fd, mouse_path, r, len);
+	int code = is_kbd ? write_report(&kbd_fd, &kbd_stalled, kbd_path, r, len)
+			  : write_report(&mouse_fd, &mouse_stalled, mouse_path, r, len);
 
 	reply(req, code, code == 204 ? "No Content" : "Host Not Reading");
 }
