@@ -1,3 +1,6 @@
 *.sh text eol=lf
 kernel/Dockerfile text eol=lf
 kernel/kvm.config text eol=lf
+*.service text eol=lf
+*.c text eol=lf
+*.dtsi text eol=lf
