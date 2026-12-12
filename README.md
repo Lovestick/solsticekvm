@@ -58,3 +58,9 @@ endorsed by PiKVM, ESP-KVM or Mersive.
 - Default Debian login on the community images is `pod`/`pod`: change it before exposing a KVM.
 
 No vendor blobs, firmware, or partition images are stored in this repository.
+
+## License
+
+GPL-3.0, see [LICENSE](LICENSE). Files that carry their own `SPDX-License-Identifier`
+keep it: the kernel device-tree fragments in `kernel/` are GPL-2.0, as the Linux kernel
+requires.
