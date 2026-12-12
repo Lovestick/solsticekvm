@@ -20,7 +20,8 @@ install)
 		echo "wrote /etc/solsticekvm/solsticekvm.conf: set NTFY_URL, then systemctl restart solsticekvm-watch"
 	fi
 	systemctl daemon-reload
-	systemctl enable --now solsticekvm-watch.service
+	systemctl enable solsticekvm-watch.service
+	systemctl restart solsticekvm-watch.service   # pick up new code on a re-install
 	;;
 test)
 	/opt/kvmd/venv/bin/python3 $L/screen-watch.py --once
