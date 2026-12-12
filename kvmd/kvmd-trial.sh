@@ -1,0 +1,222 @@
+#!/bin/bash
+# Try PiKVM's kvmd on the pod alongside the SolsticeKVM page, without replacing it.
+#
+#   sudo ./kvmd/kvmd-trial.sh install    # packages, Python 3.14 venv, kvmd, config, units (starts nothing)
+#   sudo ./kvmd/kvmd-trial.sh start      # stop the SolsticeKVM page and stream, start kvmd
+#   sudo ./kvmd/kvmd-trial.sh stop       # stop kvmd, bring the SolsticeKVM services back
+#   sudo ./kvmd/kvmd-trial.sh default    # start kvmd at boot instead of the page (falls back to the page)
+#   sudo ./kvmd/kvmd-trial.sh undefault  # start the SolsticeKVM page at boot again
+#   sudo ./kvmd/kvmd-trial.sh status
+#   sudo ./kvmd/kvmd-trial.sh uninstall  # remove everything install added (Debian packages stay)
+#
+# Until `default` is run, kvmd's units stay disabled and a reboot comes back as the
+# SolsticeKVM page. After `default`, the page still starts if kvmd's data area is missing.
+# Needs internet on the pod (Debian mirrors, PyPI, GitHub). Run from a checkout of this repo.
+set -euo pipefail
+
+KVMD_TAG=v4.244
+USTREAMER_TAG=v6.67
+PY_VER=3.14
+PREFIX=/opt/kvmd
+REPO=$(cd "$(dirname "$0")/.." && pwd)
+SOLSTICE_UNITS="solsticekvm-gadget.service solsticekvm-stream.service solsticekvm-web.service"
+# kvmd uses the SolsticeKVM gadget as is; never tear that gadget down at runtime (it hung the pod).
+KVMD_UNITS="kvmd-nginx.service kvmd.service"
+
+say() { echo "== $*"; }
+die() { echo "error: $*" >&2; exit 1; }
+[ "$(id -u)" = 0 ] || die "run as root"
+
+apt_packages=(
+	git ca-certificates curl openssl sudo nginx python3-venv
+	build-essential pkg-config libsystemd-dev libdbus-1-dev libglib2.0-dev
+	libxkbcommon0 libjpeg62-turbo-dev libevent-dev
+)
+
+python_deps=(
+	ruamel.yaml aiohttp aiofiles async-lru "passlib>=1.7.4" bcrypt pyotp qrcode
+	pyserial pyserial-asyncio setproctitle psutil netifaces-plus pygments pyghmi
+	python-pam pillow six pyrad zstandard mako pyusb pyudev evdev "gpiod>=2.1"
+	dbus-next dbus-python systemd-python hidapi python-xlib
+)
+
+add_group() { getent group "$1" >/dev/null || groupadd --system "$1"; }
+add_user() { # user group [extra groups]
+	id -u "$1" >/dev/null 2>&1 || useradd --system --no-create-home --home-dir /nonexistent \
+		--shell /usr/sbin/nologin -g "$2" "$1"
+	[ -z "${3:-}" ] || usermod -aG "$3" "$1"
+}
+
+do_install() {
+	[ -x /usr/local/lib/solsticekvm/ustreamer ] || die "SolsticeKVM is not installed (install/install.sh)"
+	# $PREFIX may be its own mount (the pod uses the spare userdata partition); apt still
+	# needs room on /.
+	mkdir -p "$PREFIX"
+	free_opt=$(df -Pm "$PREFIX" | awk 'NR==2 {print $4}')
+	free_root=$(df -Pm / | awk 'NR==2 {print $4}')
+	[ "$free_opt" -ge 1200 ] || die "need about 1.2 GB free for $PREFIX, have ${free_opt} MB"
+	have=$(dpkg-query -W -f='${Status}\n' "${apt_packages[@]}" 2>/dev/null | grep -c 'install ok installed' || true)
+	# A re-run with every package already installed needs no more room on /.
+	if [ "$have" -lt "${#apt_packages[@]}" ]; then
+		[ "$free_root" -ge 500 ] || die "need about 500 MB free on / for packages, have ${free_root} MB"
+	fi
+
+	say "Debian packages"
+	apt-get update -q
+	DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends "${apt_packages[@]}"
+	# The stock nginx site would take port 80; kvmd-nginx runs its own instance.
+	systemctl disable --now nginx.service 2>/dev/null || true
+
+	say "Python $PY_VER (uv) and venv in $PREFIX"
+	mkdir -p "$PREFIX/src"
+	[ -x "$PREFIX/bootstrap/bin/uv" ] || { python3 -m venv "$PREFIX/bootstrap" && "$PREFIX/bootstrap/bin/pip" install -q uv; }
+	export UV_PYTHON_INSTALL_DIR="$PREFIX/python" UV_CACHE_DIR="$PREFIX/cache"
+	uv="$PREFIX/bootstrap/bin/uv"
+	"$uv" python install "$PY_VER"
+	[ -x "$PREFIX/venv/bin/python" ] || "$uv" venv -q -p "$PY_VER" "$PREFIX/venv"
+	export VIRTUAL_ENV="$PREFIX/venv"
+
+	say "kvmd $KVMD_TAG and ustreamer $USTREAMER_TAG sources"
+	for r in kvmd:$KVMD_TAG ustreamer:$USTREAMER_TAG; do
+		name=${r%%:*} tag=${r#*:}
+		rm -rf "$PREFIX/src/$name"
+		git -c advice.detachedHead=false clone -q --depth 1 --branch "$tag" "https://github.com/pikvm/$name" "$PREFIX/src/$name"
+	done
+
+	say "Python packages"
+	"$uv" pip install -q "${python_deps[@]}"
+	"$uv" pip install -q --no-deps "$PREFIX/src/kvmd"
+	(cd "$PREFIX/src/ustreamer/python" && "$uv" pip install -q .)
+
+	say "ustreamer $USTREAMER_TAG with --skip-unchanged (kvmd/ustreamer-skip-unchanged.patch)"
+	# Skips JPEG encoding of raw frames identical to the last one: a static console then
+	# costs a memcmp per frame instead of a software JPEG encode.
+	git -C "$PREFIX/src/ustreamer" apply "$REPO/kvmd/ustreamer-skip-unchanged.patch"
+	make -C "$PREFIX/src/ustreamer" -j4 WITH_SETPROCTITLE=0 apps >/dev/null
+	install -D -m 755 "$PREFIX/src/ustreamer/src/ustreamer.bin" "$PREFIX/bin/ustreamer"
+	rm -rf "$PREFIX/cache"
+
+	say "Users and groups"
+	for g in kvmd kvmd-selfauth kvmd-nginx kvmd-media kvmd-pst kvmd-vnc; do add_group "$g"; done
+	add_user kvmd kvmd video
+	add_user kvmd-nginx kvmd-nginx kvmd
+
+	say "Files"
+	local src="$PREFIX/src/kvmd"
+	mkdir -p /usr/share/kvmd /usr/lib/kvmd /etc/kvmd/override.d /etc/kvmd/nginx/ssl /var/lib/kvmd/msd /var/lib/kvmd/pst
+	rm -rf /usr/share/kvmd/web /usr/share/kvmd/extras /usr/share/kvmd/keymaps
+	cp -r "$src/web" "$src/extras" /usr/share/kvmd/
+	cp -r "$src/contrib/keymaps" /usr/share/kvmd/keymaps
+	cp -r "$src/configs/kvmd" /usr/share/kvmd/configs.default
+	cp "$src/configs/nginx/"* /etc/kvmd/nginx/ 2>/dev/null || true
+	# Keep local edits and passwords on a re-run.
+	for f in meta.yaml override.yaml ipmipasswd vncpasswd totp.secret web.css htpasswd; do
+		[ -e "/etc/kvmd/$f" ] || cp "$src/configs/kvmd/$f" "/etc/kvmd/$f"
+	done
+	install -m 644 "$REPO/kvmd/main.yaml" /usr/lib/kvmd/main.yaml
+	printf 'PIKVM_MODEL=solstice_sp8096\nPIKVM_VIDEO=tc358840\nPIKVM_BOARD=sp8096\n' > /usr/lib/kvmd/platform
+	chown kvmd:kvmd /etc/kvmd/htpasswd /etc/kvmd/totp.secret
+	chmod 600 /etc/kvmd/htpasswd /etc/kvmd/totp.secret
+
+	if [ ! -s /etc/kvmd/nginx/ssl/server.crt ]; then
+		openssl req -x509 -nodes -newkey rsa:2048 -days 3650 -subj "/CN=$(hostname)" \
+			-keyout /etc/kvmd/nginx/ssl/server.key -out /etc/kvmd/nginx/ssl/server.crt 2>/dev/null
+		chgrp kvmd-nginx /etc/kvmd/nginx/ssl/server.key
+		chmod 640 /etc/kvmd/nginx/ssl/server.key
+	fi
+
+	# Replace PiKVM's default admin/admin with a random password, once.
+	if [ ! -s /root/kvmd-admin-password ]; then
+		pw=$(openssl rand -base64 15)
+		echo "$pw" | "$PREFIX/venv/bin/kvmd-htpasswd" set admin -i -q
+		(umask 077; echo "$pw" > /root/kvmd-admin-password)
+	fi
+
+	install -D -m 644 "$REPO/kvmd/99-kvmd-pod.rules" /etc/udev/rules.d/99-kvmd-pod.rules
+	udevadm control --reload
+	install -D -m 644 "$REPO/kvmd/tmpfiles.conf" /etc/tmpfiles.d/kvmd.conf
+	systemd-tmpfiles --create /etc/tmpfiles.d/kvmd.conf
+	rm -f /etc/systemd/system/kvmd-otg.service   # from an earlier version of this trial
+	for u in $KVMD_UNITS; do install -m 644 "$REPO/kvmd/units/$u" "/etc/systemd/system/$u"; done
+	systemctl daemon-reload
+
+	say "Config check"
+	"$PREFIX/venv/bin/kvmd" -m >/dev/null && echo "kvmd config OK"
+	say "Installed. Nothing started. Next: $0 start   (admin password in /root/kvmd-admin-password)"
+}
+
+do_start() {
+	[ -e /etc/systemd/system/kvmd.service ] || die "not installed"
+	say "Starting kvmd (this stops the SolsticeKVM page and stream; the gadget stays)"
+	# Only one program can hold the capture device and write to the HID gadget.
+	systemctl stop solsticekvm-web.service solsticekvm-stream.service
+	systemctl start kvmd-nginx.service
+	sleep 3
+	do_status
+}
+
+do_stop() {
+	[ ! -e /etc/kvmd/default ] || die "kvmd is the boot default; run '$0 undefault' first"
+	say "Stopping kvmd and restoring the SolsticeKVM services"
+	systemctl stop $KVMD_UNITS kvmd-otg.service 2>/dev/null || true
+	systemctl start $SOLSTICE_UNITS
+	do_status
+}
+
+FALLBACK_UNITS="solsticekvm-stream.service solsticekvm-web.service"
+
+do_default() {
+	[ -x "$PREFIX/venv/bin/kvmd" ] || die "not installed"
+	say "Making kvmd the boot default (SolsticeKVM page as fallback)"
+	for u in $FALLBACK_UNITS; do
+		install -D -m 644 "$REPO/kvmd/solsticekvm-fallback.conf" "/etc/systemd/system/$u.d/kvmd-fallback.conf"
+	done
+	for u in $KVMD_UNITS; do install -m 644 "$REPO/kvmd/units/$u" "/etc/systemd/system/$u"; done
+	touch /etc/kvmd/default
+	systemctl daemon-reload
+	systemctl enable kvmd.service kvmd-nginx.service
+	systemctl is-active -q kvmd.service || do_start
+	do_status
+}
+
+do_undefault() {
+	say "Making the SolsticeKVM page the boot default again"
+	rm -f /etc/kvmd/default
+	systemctl disable kvmd.service kvmd-nginx.service 2>/dev/null || true
+	for u in $FALLBACK_UNITS; do rm -rf "/etc/systemd/system/$u.d/kvmd-fallback.conf"; done
+	systemctl daemon-reload
+	say "Done. kvmd keeps running until '$0 stop' or a reboot."
+}
+
+do_status() {
+	systemctl --no-pager --lines=0 status $KVMD_UNITS $SOLSTICE_UNITS solsticekvm-capture.service 2>/dev/null \
+		| grep -E '^\S|Active:' || true
+}
+
+do_uninstall() {
+	[ ! -e /etc/kvmd/default ] || do_undefault
+	do_stop
+	say "Removing kvmd files"
+	for u in $KVMD_UNITS kvmd-otg.service; do rm -f "/etc/systemd/system/$u"; done
+	systemctl daemon-reload
+	rm -f /etc/udev/rules.d/99-kvmd-pod.rules /etc/tmpfiles.d/kvmd.conf /root/kvmd-admin-password
+	udevadm control --reload
+	# $PREFIX may be a mount point; empty it rather than fail on removing it.
+	find "$PREFIX" -mindepth 1 -delete 2>/dev/null || true
+	rmdir "$PREFIX" 2>/dev/null || echo "note: $PREFIX is a mount point; remove its /etc/fstab line by hand"
+	rm -rf /etc/kvmd /usr/share/kvmd /usr/lib/kvmd /var/lib/kvmd /run/kvmd /tmp/kvmd /tmp/kvmd-nginx
+	for u in kvmd-nginx kvmd; do userdel "$u" 2>/dev/null || true; done
+	for g in kvmd-selfauth kvmd-nginx kvmd-media kvmd-pst kvmd-vnc kvmd; do groupdel "$g" 2>/dev/null || true; done
+	say "Done. Debian packages were left installed: ${apt_packages[*]}"
+}
+
+case "${1:-}" in
+	install) do_install ;;
+	start) do_start ;;
+	stop) do_stop ;;
+	default) do_default ;;
+	undefault) do_undefault ;;
+	status) do_status ;;
+	uninstall) do_uninstall ;;
+	*) sed -n '2,11p' "$0"; exit 2 ;;
+esac

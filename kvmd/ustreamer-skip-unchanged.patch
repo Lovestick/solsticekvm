@@ -1,0 +1,149 @@
+diff --git a/src/ustreamer/options.c b/src/ustreamer/options.c
+index 8a177ed..2d45e79 100644
+--- a/src/ustreamer/options.c
++++ b/src/ustreamer/options.c
+@@ -95,6 +95,7 @@ enum _US_OPT_VALUES {
+ 	_O_M2M_DEVICE,
+ 	_O_MEDIA_DEVICE,
+ 	_O_MEDIA_ENTITY_NAME,
++	_O_SKIP_UNCHANGED,
+ 
+ 	_O_IMAGE_DEFAULT,
+ 	_O_BRIGHTNESS,
+@@ -178,6 +179,7 @@ static const struct option _LONG_OPTS[] = {
+ 	{"tv-standard",				required_argument,	NULL,	_O_TV_STANDARD},
+ 	{"io-method",				required_argument,	NULL,	_O_IO_METHOD},
+ 	{"desired-fps",				required_argument,	NULL,	_O_DESIRED_FPS},
++	{"skip-unchanged",			required_argument,	NULL,	_O_SKIP_UNCHANGED},
+ 	{"min-frame-size",			required_argument,	NULL,	_O_MIN_FRAME_SIZE},
+ 	{"allow-truncated-frames",	no_argument,		NULL,	_O_ALLOW_TRUNCATED_FRAMES},
+ 	{"persistent",				no_argument,		NULL,	_O_PERSISTENT},
+@@ -441,6 +443,7 @@ int us_options_parse(
+ 			case _O_TV_STANDARD:		OPT_PARSE_ENUM("TV standard", cap->standard, us_capture_parse_standard, US_STANDARDS_STR);
+ 			case _O_IO_METHOD:			OPT_PARSE_ENUM("IO method", cap->io_method, us_capture_parse_io_method, US_IO_METHODS_STR);
+ 			case _O_DESIRED_FPS:		OPT_NUMBER("--desired-fps", stream->desired_fps, 0, US_VIDEO_MAX_FPS, 0);
++			case _O_SKIP_UNCHANGED:		OPT_NUMBER("--skip-unchanged", stream->skip_unchanged, 0, 60000, 0);
+ 			case _O_MIN_FRAME_SIZE:		OPT_NUMBER("--min-frame-size", cap->min_frame_size, 1, 8192, 0);
+ 			case _O_ALLOW_TRUNCATED_FRAMES:	OPT_SET(cap->allow_truncated_frames, true);
+ 			case _O_PERSISTENT:			OPT_SET(cap->persistent, true);
+@@ -720,6 +723,8 @@ static void _help(
+ 	SAY("                                           Changing of this parameter may increase the performance. Or not.");
+ 	SAY("                                           Available: %s; default: MMAP.\n", US_IO_METHODS_STR);
+ 	SAY("    -f|--desired-fps <N>  ──────────────── Desired FPS. Default: maximum possible.\n");
++	SAY("    --skip-unchanged <ms>  ─────────────── Don't JPEG-encode a raw frame identical to the last encoded one,");
++	SAY("                                           but re-encode at least every <ms>. Default: 0 (disabled).\n");
+ 	SAY("    -z|--min-frame-size <N>  ───────────── Drop frames smaller than this limit. Useful if the device");
+ 	SAY("                                           produces small-sized garbage frames. Default: %zu bytes.\n", cap->min_frame_size);
+ 	SAY("    -T|--allow-truncated-frames  ───────── Allows to handle truncated frames. Useful if the device");
+diff --git a/src/ustreamer/stream.c b/src/ustreamer/stream.c
+index 43a6131..433d5c2 100644
+--- a/src/ustreamer/stream.c
++++ b/src/ustreamer/stream.c
+@@ -23,6 +23,7 @@
+ #include "stream.h"
+ 
+ #include <stdlib.h>
++#include <string.h>
+ #include <stdatomic.h>
+ #include <limits.h>
+ #include <unistd.h>
+@@ -333,6 +334,18 @@ static void *_jpeg_thread(void *v_ctx) {
+ 	ldf grab_after_ts = 0;
+ 	uint fluency_passed = 0;
+ 
++	// --skip-unchanged: copy of the last raw frame that was sent to an encoder
++	u8 *last_raw = NULL;
++	uz last_raw_used = 0;
++	uz last_raw_allocated = 0;
++	uint last_raw_width = 0;
++	uint last_raw_height = 0;
++	uint last_raw_format = 0;
++	uint last_raw_stride = 0;
++	ldf last_encode_ts = 0;
++	// The cache lives as long as this capture session: a signal loss or format change
++	// reopens the device and restarts this thread with an empty cache.
++
+ 	while (!atomic_load(ctx->stop)) {
+ 		us_worker_s *const wr = us_workers_pool_wait(stream->enc->run->pool);
+ 		us_encoder_job_s *const job = wr->job;
+@@ -340,6 +353,9 @@ static void *_jpeg_thread(void *v_ctx) {
+ 		if (job->hw != NULL) {
+ 			us_capture_hwbuf_decref(job->hw);
+ 			job->hw = NULL;
++			if (wr->job_failed || !wr->job_timely) {
++				last_raw_used = 0; // That content was never exposed: don't skip its repeats
++			}
+ 			if (wr->job_failed) {
+ 				// pass
+ 			} else if (wr->job_timely) {
+@@ -362,6 +378,7 @@ static void *_jpeg_thread(void *v_ctx) {
+ 		const bool update_required = (stream->jpeg_sink != NULL && us_memsink_server_check(stream->jpeg_sink, NULL));
+ 		if (!update_required && !_stream_has_jpeg_clients_cached(stream)) {
+ 			US_LOG_VERBOSE("JPEG: Passed encoding because nobody is watching");
++			last_raw_used = 0; // A new viewer gets a fresh frame right away
+ 			us_capture_hwbuf_decref(hw);
+ 			continue;
+ 		}
+@@ -389,6 +406,42 @@ static void *_jpeg_thread(void *v_ctx) {
+ 		}
+ 		fluency_passed = 0;
+ 
++		if (stream->skip_unchanged > 0) {
++			// HDMI capture is lossless, so an unchanged screen gives byte-identical frames.
++			// Comparing raw bytes is far cheaper than JPEG encoding, unlike --drop-same-frames,
++			// which compares after encoding. Re-encode at least every skip_unchanged ms.
++			const us_frame_s *const raw = &hw->raw;
++			const bool same = (
++				last_raw != NULL
++				&& raw->used == last_raw_used
++				&& raw->width == last_raw_width
++				&& raw->height == last_raw_height
++				&& raw->format == last_raw_format
++				&& raw->stride == last_raw_stride
++				&& memcmp(raw->data, last_raw, raw->used) == 0
++			);
++			const bool snapshot = (atomic_load(&stream->run->http->snapshot_requested) > 0);
++			if (same && !snapshot && (now_ts - last_encode_ts) * 1000 < stream->skip_unchanged) {
++				US_LOG_VERBOSE("JPEG: Passed encoding of an unchanged frame");
++				us_capture_hwbuf_decref(hw);
++				continue;
++			}
++			if (!same) {
++				if (last_raw_allocated < raw->used) {
++					free(last_raw);
++					last_raw_allocated = raw->used;
++					US_CALLOC(last_raw, last_raw_allocated);
++				}
++				memcpy(last_raw, raw->data, raw->used);
++				last_raw_used = raw->used;
++				last_raw_width = raw->width;
++				last_raw_height = raw->height;
++				last_raw_format = raw->format;
++				last_raw_stride = raw->stride;
++			}
++			last_encode_ts = now_ts;
++		}
++
+ 		const ldf fluency_delay = us_workers_pool_get_fluency_delay(stream->enc->run->pool, wr);
+ 		grab_after_ts = now_ts + fluency_delay;
+ 		US_LOG_VERBOSE("JPEG: Fluency: delay=%.03Lf, grab_after=%.03Lf", fluency_delay, grab_after_ts);
+@@ -397,6 +450,7 @@ static void *_jpeg_thread(void *v_ctx) {
+ 		us_workers_pool_assign(stream->enc->run->pool, wr);
+ 		US_LOG_DEBUG("JPEG: Assigned new frame in buffer=%d to worker=%s", hw->buf.index, wr->name);
+ 	}
++	free(last_raw);
+ 	return NULL;
+ }
+ 
+diff --git a/src/ustreamer/stream.h b/src/ustreamer/stream.h
+index 9020cf9..18d32a5 100644
+--- a/src/ustreamer/stream.h
++++ b/src/ustreamer/stream.h
+@@ -81,6 +81,7 @@ typedef struct {
+ 	us_encoder_s	*enc;
+ 
+ 	uint			desired_fps;
++	uint			skip_unchanged; // Max ms between JPEG encodes of an unchanged raw frame, 0 = off
+ 	bool			notify_parent;
+ 	bool			slowdown;
+ 	uint			error_delay;

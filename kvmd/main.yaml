@@ -5,13 +5,25 @@
 
 kvmd:
     hid:
-        type: otg           # /dev/hidg0..2 via kvmd-otg, symlinked by 99-kvmd-pod.rules
+        type: otg
+        # Trial: write to the SolsticeKVM gadget (gadget/kvm-gadget.sh) instead of letting
+        # kvmd-otg build its own. Tearing that gadget down at runtime hung the pod's kernel,
+        # and its keyboard and 6-byte absolute mouse match kvmd's report formats as long as
+        # the horizontal wheel is off. Names come from 99-kvmd-pod.rules.
+        keyboard:
+            device: /dev/kvmd-hid-keyboard
+        mouse:
+            device: /dev/kvmd-hid-mouse
+            horizontal_wheel: false
+        mouse_alt:
+            device: ""      # no relative mouse in the SolsticeKVM gadget
 
     atx:
         type: disabled      # no GPIO header; use the WoL GPIO plugin and HID power keys instead
 
     msd:
-        type: otg           # needs an fstab entry with X-kvmd.otgmsd-root (see docs/kvmd-spike.md)
+        type: disabled      # virtual media comes after the trial: needs an fstab entry with
+                            # X-kvmd.otgmsd-root (see docs/kvmd-spike.md), then type: otg
 
     info:
         hw:
@@ -20,38 +32,38 @@ kvmd:
     streamer:
         quality: 80
         desired_fps:
-            default: 30
+            default: 15     # software JPEG at 1080p: 30 fps took ~186% CPU and reached ~71 C, 15 fps ~94%
             max: 60
-        resolution:
-            default: 1920x1080
         # No --h264-sink: Venus (the hardware encoder) is disabled for boot stability,
         # so kvmd offers the MJPEG stream only. Keep the capture flags in step with
         # the ustreamer command that works on the pod today.
         cmd:
-            - "/usr/local/bin/ustreamer"
-            - "--device=/dev/kvmd-video"
+            # Same capture settings as install/units/solsticekvm-stream.service.
+            # /dev/kvm-video is made by solsticekvm-capture.service (capture/hdmi-setup.sh).
+            # ustreamer is built by kvmd-trial.sh with ustreamer-skip-unchanged.patch and
+            # without setproctitle, so --process-name-prefix and --notify-parent are left out;
+            # kvmd works without them.
+            - "/opt/kvmd/bin/ustreamer"
+            - "--device=/dev/kvm-video"
             - "--persistent"
-            - "--dv-timings"
-            - "--encoder=cpu"
+            - "--format=UYVY"
+            - "--resolution=1920x1080"
+            - "--workers=4"
             - "--quality={quality}"
             - "--desired-fps={desired_fps}"
+            - "--skip-unchanged=1000"   # no JPEG encode for an unchanged screen, refresh every 1 s
             - "--drop-same-frames=30"
             - "--unix={unix}"
             - "--unix-rm"
             - "--unix-mode=0660"
             - "--exit-on-parent-death"
-            - "--process-name-prefix={process_name_prefix}"
-            - "--notify-parent"
             - "--no-log-colors"
             - "--jpeg-sink=kvmd::ustreamer::jpeg"
             - "--jpeg-sink-mode=0660"
 
-otg:
-    udc: ""                 # empty = first entry in /sys/class/udc (the pod has one)
-    devices:
-        hid:
-            mouse_alt:
-                start: true # relative mouse for BIOS screens that ignore absolute
+# kvmd-otg is not used in the trial (see hid above). Known side effect: kvmd looks for
+# its own gadget's UDC state, so the web UI may show the keyboard and mouse as offline
+# even while keys get through.
 
 vnc:
     memsink:
