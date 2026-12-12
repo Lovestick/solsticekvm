@@ -1,0 +1,11 @@
+// SPDX-License-Identifier: GPL-2.0
+/*
+ * Keep rmtfs_mem off on the SP8096. Its probe hands the region to the modem
+ * (qcom,vmid = MSS_MSA) with a qcom_scm_assign_mem() call into TrustZone. On this
+ * pod's firmware that call sometimes never returns: the CPU making it goes silent
+ * about 7 s into boot and the boot stalls. The pod has no use for the modem's
+ * remote file system, so the node is disabled.
+ */
+&rmtfs_mem {
+	status = "disabled";
+};
