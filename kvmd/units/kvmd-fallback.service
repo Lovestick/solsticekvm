@@ -1,0 +1,10 @@
+[Unit]
+Description=SolsticeKVM: start the SolsticeKVM page because kvmd-otg failed
+# Started by OnFailure= in kvmd-otg.service; not enabled on its own.
+
+[Service]
+Type=oneshot
+# The fallback drop-in (kvmd/solsticekvm-fallback.conf) lets the SolsticeKVM units run
+# while this flag exists. /run is cleared at every boot, so the next boot tries kvmd again.
+ExecStart=/bin/touch /run/kvmd-failed
+ExecStart=/bin/systemctl --no-block start solsticekvm-gadget.service solsticekvm-stream.service solsticekvm-web.service

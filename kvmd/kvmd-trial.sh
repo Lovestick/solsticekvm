@@ -20,6 +20,7 @@ PREFIX=/opt/kvmd
 REPO=$(cd "$(dirname "$0")/.." && pwd)
 SOLSTICE_UNITS="solsticekvm-gadget.service solsticekvm-stream.service solsticekvm-web.service"
 KVMD_UNITS="kvmd-otg.service kvmd.service kvmd-nginx.service"
+EXTRA_UNITS="kvmd-fallback.service"   # started on kvmd-otg failure, never enabled
 MSD_IMAGE="$PREFIX/msd.img"     # virtual media storage, a sparse ext4 file on the data area
 MSD_SIZE=${MSD_SIZE:-4G}
 FSTAB_TAG="# solsticekvm: kvmd virtual media"
@@ -86,6 +87,8 @@ do_install() {
 
 	say "Python packages"
 	"$uv" pip install -q "${python_deps[@]}"
+	# The pod's 6.12 kernel has no lun.0/inquiry_string_cdrom; make kvmd-otg skip it.
+	git -C "$PREFIX/src/kvmd" apply "$REPO/kvmd/kvmd-otg-inquiry-optional.patch"
 	"$uv" pip install -q --no-deps "$PREFIX/src/kvmd"
 	(cd "$PREFIX/src/ustreamer/python" && "$uv" pip install -q .)
 
@@ -137,7 +140,7 @@ do_install() {
 	udevadm control --reload
 	install -D -m 644 "$REPO/kvmd/tmpfiles.conf" /etc/tmpfiles.d/kvmd.conf
 	systemd-tmpfiles --create /etc/tmpfiles.d/kvmd.conf
-	for u in $KVMD_UNITS; do install -m 644 "$REPO/kvmd/units/$u" "/etc/systemd/system/$u"; done
+	for u in $KVMD_UNITS $EXTRA_UNITS; do install -m 644 "$REPO/kvmd/units/$u" "/etc/systemd/system/$u"; done
 	systemctl daemon-reload
 
 	say "Config check"
@@ -178,7 +181,10 @@ do_default() {
 	for u in $FALLBACK_UNITS; do
 		install -D -m 644 "$REPO/kvmd/solsticekvm-fallback.conf" "/etc/systemd/system/$u.d/kvmd-fallback.conf"
 	done
-	for u in $KVMD_UNITS; do install -m 644 "$REPO/kvmd/units/$u" "/etc/systemd/system/$u"; done
+	for u in $KVMD_UNITS $EXTRA_UNITS; do install -m 644 "$REPO/kvmd/units/$u" "/etc/systemd/system/$u"; done
+	# Fixes first made by hand on the pod, now in the unit and main.yaml:
+	rm -f /etc/systemd/system/kvmd-otg.service.d/solsticekvm-unbind-console.conf
+	rm -f /etc/kvmd/override.d/50-solsticekvm-no-mouse-alt.yaml
 	touch /etc/kvmd/default
 	systemctl daemon-reload
 	systemctl enable $KVMD_UNITS
@@ -205,7 +211,7 @@ do_uninstall() {
 	systemctl stop kvmd-nginx.service kvmd.service 2>/dev/null || true
 	remove_msd
 	say "Removing kvmd files"
-	for u in $KVMD_UNITS; do rm -f "/etc/systemd/system/$u"; done
+	for u in $KVMD_UNITS $EXTRA_UNITS; do rm -f "/etc/systemd/system/$u"; done
 	systemctl daemon-reload
 	rm -f /etc/udev/rules.d/99-kvmd-pod.rules /etc/tmpfiles.d/kvmd.conf /root/kvmd-admin-password
 	udevadm control --reload

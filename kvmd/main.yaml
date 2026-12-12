@@ -5,7 +5,9 @@
 
 kvmd:
     hid:
-        type: otg           # /dev/hidg0..2 made by kvmd-otg at boot, named by 99-kvmd-pod.rules
+        type: otg           # /dev/hidg0..1 made by kvmd-otg at boot, named by 99-kvmd-pod.rules
+        mouse_alt:
+            device: ""      # no relative mouse: see otg below
 
     atx:
         type: disabled      # no GPIO header; use the WoL GPIO plugin and HID power keys instead
@@ -56,9 +58,14 @@ kvmd:
 
 otg:
     udc: ""                 # empty = first entry in /sys/class/udc (the pod has one)
-    # Defaults: keyboard, absolute mouse, relative mouse, mass storage. The pod's kernel
-    # allows 4 HID functions. Never rebuild the gadget at runtime: removing functions live
-    # hung the pod; kvmd-otg runs once at boot instead of solsticekvm-gadget.
+    # The pod's USB controller has only 3 IN endpoints: keyboard, absolute mouse and mass
+    # storage use them all, so the relative mouse is off. Never rebuild the gadget at
+    # runtime: removing functions live hung the pod; kvmd-otg runs once at boot instead
+    # of solsticekvm-gadget.
+    devices:
+        hid:
+            mouse_alt:
+                start: false
 
 vnc:
     memsink:
