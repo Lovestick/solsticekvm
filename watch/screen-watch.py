@@ -15,6 +15,7 @@ Run with --once to do one screen check and print the OCR text (no alert),
 or --test to send a test notification.
 """
 import asyncio
+import contextlib
 import os
 import re
 import shutil
@@ -71,10 +72,34 @@ def bridge_has_signal() -> bool:
                     continue
         except OSError:
             continue
-        r = subprocess.run([f"{L}/v4l2-ctl", "-d", f"/dev/{n}", "--query-dv-timings"],
-                           capture_output=True, text=True, env=env)
-        return r.returncode == 0 and "Active width: 1920" in r.stdout
+        # The query can fail for a moment while the streamer (re)opens the capture: retry.
+        for attempt in range(3):
+            r = subprocess.run([f"{L}/v4l2-ctl", "-d", f"/dev/{n}", "--query-dv-timings"],
+                               capture_output=True, text=True, env=env)
+            if r.returncode == 0 and "Active width: 1920" in r.stdout:
+                return True
+            if attempt < 2:
+                time.sleep(1)
+        return False
     return False
+
+
+@contextlib.asynccontextmanager
+async def stream_viewer(session):
+    """Be a kvmd video client, so kvmd keeps the streamer running.
+
+    kvmd pings its websocket clients; the messages must be read for aiohttp to answer the
+    pings, or kvmd drops the client and stops the streamer 10 s later.
+    """
+    async with session.ws_connect("http://localhost/ws?stream=1", heartbeat=15) as ws:
+        async def drain():
+            async for _ in ws:
+                pass
+        task = asyncio.ensure_future(drain())
+        try:
+            yield ws
+        finally:
+            task.cancel()
 
 
 class Alerter:
@@ -124,7 +149,7 @@ async def kvmd_snapshot(ocr: bool) -> bytes | None:
     async with aiohttp.ClientSession(connector=conn,
                                      timeout=aiohttp.ClientTimeout(total=60)) as s:
         # kvmd only runs the streamer while a websocket client wants video: be one, briefly.
-        async with s.ws_connect("http://localhost/ws?stream=1"):
+        async with stream_viewer(s):
             for _ in range(10):
                 await asyncio.sleep(1)
                 q = "ocr=1&ocr_langs=eng" if ocr else "allow_offline=0"
@@ -183,7 +208,7 @@ async def dashcam_loop(conf: dict) -> None:
         try:
             conn = aiohttp.UnixConnector(path=KVMD_SOCK)
             async with aiohttp.ClientSession(connector=conn, timeout=aiohttp.ClientTimeout(total=30)) as s:
-                async with s.ws_connect("http://localhost/ws?stream=1"):
+                async with stream_viewer(s):
                     log("dashcam: recording")
                     misses = 0
                     while misses < 3:
