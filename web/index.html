@@ -8,15 +8,17 @@
   :root { color-scheme: dark; }
   html, body { margin: 0; height: 100%; background: #111; color: #ddd; font: 14px system-ui, sans-serif; }
   body { display: flex; flex-direction: column; }
-  header { display: flex; gap: 12px; align-items: center; padding: 6px 10px; background: #1b1b1b; }
+  header { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; padding: 6px 10px; background: #1b1b1b; }
   header .grow { flex: 1; }
   button { background: #2a2a2a; color: #ddd; border: 1px solid #444; border-radius: 4px; padding: 4px 10px; font: inherit; cursor: pointer; }
   button:hover { background: #333; }
   #status { font-variant-numeric: tabular-nums; }
   #status.bad { color: #f88; }
   #status.ok { color: #8d8; }
-  main { flex: 1; display: flex; align-items: center; justify-content: center; min-height: 0; }
-  #screen { max-width: 100%; max-height: 100%; outline: none; cursor: crosshair; user-select: none; -webkit-user-drag: none; }
+  /* The picture fills the space under the toolbar, scaled to fit, letterboxed. */
+  main { flex: 1; position: relative; min-height: 0; overflow: hidden; }
+  #screen { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain;
+            outline: none; cursor: crosshair; user-select: none; -webkit-user-drag: none; }
   #screen:focus { box-shadow: 0 0 0 2px #4a8; }
   #hint { color: #888; }
 </style>
@@ -138,10 +140,16 @@ document.getElementById("cad").onclick = () => {
 
 // Absolute mouse: X/Y 0..32767 across the picture.
 let buttons = 0, lastX = 0, lastY = 0;
+// The element fills <main>; the picture inside it is letterboxed (object-fit: contain), so map the
+// pointer to the picture's own rectangle, not the element's.
 function pos(e) {
   const r = screen.getBoundingClientRect();
-  lastX = Math.round(Math.min(Math.max((e.clientX - r.left) / r.width, 0), 1) * 32767);
-  lastY = Math.round(Math.min(Math.max((e.clientY - r.top) / r.height, 0), 1) * 32767);
+  const nw = screen.naturalWidth || 1920, nh = screen.naturalHeight || 1080;
+  const scale = Math.min(r.width / nw, r.height / nh);
+  const w = nw * scale, h = nh * scale;
+  const left = r.left + (r.width - w) / 2, top = r.top + (r.height - h) / 2;
+  lastX = Math.round(Math.min(Math.max((e.clientX - left) / w, 0), 1) * 32767);
+  lastY = Math.round(Math.min(Math.max((e.clientY - top) / h, 0), 1) * 32767);
 }
 function sendMouse(wheel, coalesce) {
   mouseCh.send(hex([buttons, lastX & 255, lastX >> 8, lastY & 255, lastY >> 8, wheel]), coalesce);
