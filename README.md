@@ -1,11 +1,8 @@
 # solsticekvm
 
-Control a computer from anywhere in your house, even when it's frozen, turned off or
-stuck in the BIOS, using an old **Mersive Solstice Pod** that's often sold cheaply secondhand.
-
-Plug the pod into a computer's HDMI and USB ports. Then open a web page on your phone or laptop
-and you see that computer's screen and can type and click on it, as if you were sitting in front of it.
-This kind of device is called an IP-KVM. It's handy for home servers that have no screen or keyboard.
+Turn a retired **Mersive Solstice Pod Gen3** into a PoE-powered IP-KVM running
+[PiKVM](https://pikvm.org/)'s software. These pods turn up cheaply on eBay, and they
+already have the HDMI input, USB-C port and PoE+ that a KVM needs.
 
 This is a hobby project and isn't connected to Mersive.
 
@@ -18,7 +15,7 @@ This is a hobby project and isn't connected to Mersive.
 - **Look after itself.** If the pod freezes it restarts by itself, and if the video stops it fixes the video.
 - **Extras:** copy text off the screen, connect with a VNC app, sign in with two-factor codes, and graph the pod's health.
 
-The software is [PiKVM](https://pikvm.org/)'s, so the web page will look familiar if you've used one.
+If you've used a PiKVM, the web page will look familiar.
 
 ## What you need
 
