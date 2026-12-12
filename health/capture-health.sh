@@ -48,6 +48,8 @@ if [ "$signal" = 1 ] && [ "$online" = no ]; then
 	if V4L2CTL=$V4L2CTL MEDIACTL=$L/media-ctl /bin/bash $L/hdmi-setup.sh; then log "capture rebuilt"
 	else log "hdmi-setup.sh failed"; fi
 	systemctl start "$unit"
+	# kvmd-nginx Requires= kvmd, so stopping kvmd stopped it too.
+	[ "$unit" != kvmd.service ] || systemctl start kvmd-nginx.service
 	rm -f $STATE
 else
 	rm -f $STATE

@@ -27,9 +27,9 @@ install)
 	;;
 status)
 	systemctl show -p RuntimeWatchdogUSec -p RebootWatchdogUSec
-	cat /sys/class/watchdog/watchdog0/state /sys/class/watchdog/watchdog0/timeout 2>/dev/null || true
+	journalctl -b -u init.scope --no-pager -g 'hardware watchdog' | tail -1
 	sysctl kernel.panic
-	journalctl --disk-usage; journalctl --list-boots --no-pager | tail -3
+	journalctl --disk-usage; journalctl -b -1 -n 1 --no-pager -q || echo 'no previous boot in the journal'
 	systemctl --no-pager list-timers solsticekvm-capture-health.timer | head -2
 	/bin/bash $L/capture-health.sh --status
 	;;
