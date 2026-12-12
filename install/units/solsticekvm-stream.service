@@ -1,0 +1,14 @@
+[Unit]
+Description=SolsticeKVM: MJPEG stream (uStreamer, loopback only; kvm-hid relays it)
+Wants=solsticekvm-capture.service
+After=solsticekvm-capture.service
+
+[Service]
+Environment=LD_LIBRARY_PATH=/usr/local/lib/solsticekvm/lib
+ExecStart=/usr/local/lib/solsticekvm/ustreamer --device /dev/kvm-video --resolution 1920x1080 \
+  --format UYVY --host 127.0.0.1 --port 8080 --workers 4 --quality 80 --desired-fps 30 --persistent
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,15 @@
+[Unit]
+Description=SolsticeKVM: USB keyboard + mouse gadget on the front USB-C port
+After=sys-kernel-config.mount
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+# Exits 1 until the USB controller has probed; retry rather than fail the boot.
+ExecStart=/bin/sh /usr/local/lib/solsticekvm/kvm-gadget.sh kvm
+ExecStop=/bin/sh /usr/local/lib/solsticekvm/kvm-gadget.sh off
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

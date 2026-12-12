@@ -1,0 +1,218 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pod KVM</title>
+<style>
+  :root { color-scheme: dark; }
+  html, body { margin: 0; height: 100%; background: #111; color: #ddd; font: 14px system-ui, sans-serif; }
+  body { display: flex; flex-direction: column; }
+  header { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; padding: 6px 10px; background: #1b1b1b; }
+  header .grow { flex: 1; }
+  button { background: #2a2a2a; color: #ddd; border: 1px solid #444; border-radius: 4px; padding: 4px 10px; font: inherit; cursor: pointer; }
+  button:hover { background: #333; }
+  #status { font-variant-numeric: tabular-nums; }
+  #status.bad { color: #f88; }
+  #status.ok { color: #8d8; }
+  /* The script sizes the picture to the largest 16:9 box that fits under the toolbar (fit()), so this
+     does not rely on object-fit, which Firefox does not apply to MJPEG streams. */
+  main { flex: 1; display: flex; align-items: center; justify-content: center; min-height: 0; overflow: hidden; }
+  #screen { display: block; flex: none; width: 640px; height: 360px;
+            outline: 2px solid transparent; outline-offset: -2px;
+            cursor: crosshair; user-select: none; -webkit-user-drag: none; }
+  #screen:focus { outline-color: #4a8; }
+  #hint { color: #888; }
+</style>
+</head>
+<body>
+<header>
+  <strong>Pod KVM</strong>
+  <span id="hint">Click the picture to type into it. Esc twice releases the keyboard.</span>
+  <span class="grow"></span>
+  <button id="vt1" title="Switch the host to text console 1 (Ctrl+Alt+F1)">Console 1</button>
+  <button id="vt2" title="Switch the host to text console 2 (Ctrl+Alt+F2)">Console 2</button>
+  <button id="cad" title="Send Ctrl+Alt+Delete">Ctrl+Alt+Del</button>
+  <button id="release" title="Release all keys and buttons">Release all</button>
+  <span id="status">connecting…</span>
+</header>
+<main><img id="screen" tabindex="0" alt="Remote screen" draggable="false"></main>
+<script>
+"use strict";
+// Token (if the server needs one) from #token=…. The video comes through kvm-hid at /stream,
+// which needs the cookie that /api/login sets; #stream=PORT reads uStreamer directly instead.
+const params = new URLSearchParams(location.hash.slice(1));
+const token = params.get("token") || "";
+const streamPort = params.get("stream");
+const screen = document.getElementById("screen");
+const statusEl = document.getElementById("status");
+let videoRetry = 0;
+async function startVideo() {
+  if (streamPort) {
+    screen.src = `${location.protocol}//${location.hostname}:${streamPort}/stream?t=${Date.now()}`;
+    return;
+  }
+  try {
+    const r = await fetch("/api/login", { method: "POST", headers: token ? { "X-KVM-Token": token } : {} });
+    if (r.status === 403) { setStatus("wrong or missing token", false); return; }
+  } catch (e) { /* the image error below reports it and retries */ }
+  screen.src = `/stream?t=${Date.now()}`;
+}
+
+function setStatus(text, ok) {
+  statusEl.textContent = text;
+  statusEl.className = ok ? "ok" : "bad";
+}
+
+// Status per channel. The keyboard decides the colour; a mouse the host is not reading is
+// normal in a text console (nothing there uses a mouse), so it is only mentioned.
+const chState = { kbd: "", mouse: "" };
+function showStatus() {
+  const k = chState.kbd, m = chState.mouse;
+  if (k === "fatal" || m === "fatal") return;
+  if (k === "ok") setStatus(m === "idle" ? "keyboard connected · mouse not in use by host" : "connected", true);
+  else if (k === "idle") setStatus("keyboard: host not reading (cable out or asleep?)", false);
+  else if (m === "ok") setStatus("mouse connected", true);
+  else if (m === "idle") setStatus("mouse not in use by host (normal in a text console)", true);
+}
+
+// One in-flight request per channel, so reports arrive in order. Mouse moves are coalesced.
+function channel(name, url) {
+  let busy = false, queue = [];
+  async function pump() {
+    if (busy || !queue.length) return;
+    busy = true;
+    const { body } = queue.shift();
+    try {
+      const r = await fetch(url, { method: "POST", body, headers: token ? { "X-KVM-Token": token } : {} });
+      if (r.status === 204) { chState[name] = "ok"; showStatus(); }
+      else if (r.status === 503) { chState[name] = "idle"; showStatus(); }
+      else if (r.status === 403) { chState[name] = "fatal"; setStatus("wrong or missing token", false); }
+      else { chState[name] = "fatal"; setStatus(`error ${r.status}`, false); }
+    } catch (e) {
+      setStatus("pod not reachable", false);
+    }
+    busy = false;
+    pump();
+  }
+  return {
+    send(body, coalesce) {
+      const item = { body, coalesce: !!coalesce };
+      if (coalesce && queue.length && queue[queue.length - 1].coalesce) queue[queue.length - 1] = item;
+      else queue.push(item);
+      pump();
+    },
+  };
+}
+const kbdCh = channel("kbd", "/api/kbd"), mouseCh = channel("mouse", "/api/mouse");
+const hex = (bytes) => bytes.map((b) => (b & 255).toString(16).padStart(2, "0")).join("");
+
+// KeyboardEvent.code -> HID usage (keyboard page 0x07).
+const USAGE = {};
+"abcdefghijklmnopqrstuvwxyz".split("").forEach((c, i) => (USAGE["Key" + c.toUpperCase()] = 0x04 + i));
+"1234567890".split("").forEach((c, i) => (USAGE["Digit" + c] = 0x1e + i));
+Object.assign(USAGE, {
+  Enter: 0x28, Escape: 0x29, Backspace: 0x2a, Tab: 0x2b, Space: 0x2c, Minus: 0x2d, Equal: 0x2e,
+  BracketLeft: 0x2f, BracketRight: 0x30, Backslash: 0x31, Semicolon: 0x33, Quote: 0x34, Backquote: 0x35,
+  Comma: 0x36, Period: 0x37, Slash: 0x38, CapsLock: 0x39, IntlBackslash: 0x64,
+  PrintScreen: 0x46, ScrollLock: 0x47, Pause: 0x48, Insert: 0x49, Home: 0x4a, PageUp: 0x4b,
+  Delete: 0x4c, End: 0x4d, PageDown: 0x4e, ArrowRight: 0x4f, ArrowLeft: 0x50, ArrowDown: 0x51, ArrowUp: 0x52,
+  NumLock: 0x53, NumpadDivide: 0x54, NumpadMultiply: 0x55, NumpadSubtract: 0x56, NumpadAdd: 0x57,
+  NumpadEnter: 0x58, NumpadDecimal: 0x63, ContextMenu: 0x65,
+});
+for (let i = 1; i <= 12; i++) USAGE["F" + i] = 0x3a + i - 1;
+for (let i = 1; i <= 9; i++) USAGE["Numpad" + i] = 0x59 + i - 1;
+USAGE.Numpad0 = 0x62;
+const MOD = { ControlLeft: 1, ShiftLeft: 2, AltLeft: 4, MetaLeft: 8, ControlRight: 16, ShiftRight: 32, AltRight: 64, MetaRight: 128 };
+
+let mods = 0, keys = [];
+function sendKbd() {
+  const r = [mods, 0, ...keys.slice(0, 6)];
+  while (r.length < 8) r.push(0);
+  kbdCh.send(hex(r));
+}
+function keyDown(code) {
+  if (code in MOD) mods |= MOD[code];
+  else if (code in USAGE) { if (keys.includes(USAGE[code])) return; keys.push(USAGE[code]); }
+  else return false;
+  sendKbd();
+  return true;
+}
+function keyUp(code) {
+  if (code in MOD) mods &= ~MOD[code];
+  else if (code in USAGE) keys = keys.filter((k) => k !== USAGE[code]);
+  else return;
+  sendKbd();
+}
+function releaseAll() {
+  mods = 0; keys = []; sendKbd();
+  buttons = 0; sendMouse(0);
+}
+
+let lastEsc = 0;
+screen.addEventListener("keydown", (e) => {
+  if (e.code === "Escape" && !e.repeat) {
+    const now = performance.now();
+    if (now - lastEsc < 500) { releaseAll(); screen.blur(); return; }
+    lastEsc = now;
+  }
+  if (keyDown(e.code) !== false) e.preventDefault();
+});
+screen.addEventListener("keyup", (e) => { keyUp(e.code); e.preventDefault(); });
+screen.addEventListener("blur", releaseAll);
+document.getElementById("release").onclick = releaseAll;
+// Buttons for key combinations the browser or OS may keep for itself.
+function combo(m, key) {
+  mods = m; keys = [key]; sendKbd();
+  setTimeout(() => { mods = 0; keys = []; sendKbd(); }, 100);
+}
+document.getElementById("cad").onclick = () => combo(1 | 4, 0x4c);   // Ctrl+Alt+Delete
+document.getElementById("vt1").onclick = () => combo(1 | 4, 0x3a);   // Ctrl+Alt+F1
+document.getElementById("vt2").onclick = () => combo(1 | 4, 0x3b);   // Ctrl+Alt+F2
+
+// Absolute mouse: X/Y 0..32767 across the picture.
+let buttons = 0, lastX = 0, lastY = 0;
+// Size the picture to the largest box with the stream's aspect ratio that fits in <main>.
+const mainEl = document.querySelector("main");
+function fit() {
+  const nw = screen.naturalWidth || 1920, nh = screen.naturalHeight || 1080;
+  const r = mainEl.getBoundingClientRect();
+  const scale = Math.min(r.width / nw, r.height / nh);
+  screen.style.width = Math.max(1, Math.floor(nw * scale)) + "px";
+  screen.style.height = Math.max(1, Math.floor(nh * scale)) + "px";
+}
+new ResizeObserver(fit).observe(mainEl);
+addEventListener("resize", fit);
+fit();
+
+// The element is exactly the picture, so map the pointer across its rectangle.
+function pos(e) {
+  const r = screen.getBoundingClientRect();
+  lastX = Math.round(Math.min(Math.max((e.clientX - r.left) / r.width, 0), 1) * 32767);
+  lastY = Math.round(Math.min(Math.max((e.clientY - r.top) / r.height, 0), 1) * 32767);
+}
+function sendMouse(wheel, coalesce) {
+  mouseCh.send(hex([buttons, lastX & 255, lastX >> 8, lastY & 255, lastY >> 8, wheel]), coalesce);
+}
+const BTN = { 0: 1, 2: 2, 1: 4 };
+screen.addEventListener("mousemove", (e) => { pos(e); sendMouse(0, true); });
+screen.addEventListener("mousedown", (e) => { screen.focus(); pos(e); buttons |= BTN[e.button] || 0; sendMouse(0); e.preventDefault(); });
+screen.addEventListener("mouseup", (e) => { pos(e); buttons &= ~(BTN[e.button] || 0); sendMouse(0); e.preventDefault(); });
+screen.addEventListener("contextmenu", (e) => e.preventDefault());
+screen.addEventListener("wheel", (e) => {
+  pos(e);
+  const step = Math.max(-127, Math.min(127, -Math.sign(e.deltaY)));
+  if (step) sendMouse(step);
+  e.preventDefault();
+}, { passive: false });
+
+screen.addEventListener("error", () => {
+  if (statusEl.textContent !== "wrong or missing token") setStatus("no video, retrying…", false);
+  clearTimeout(videoRetry);
+  videoRetry = setTimeout(startVideo, 2000);
+});
+startVideo();
+screen.addEventListener("load", () => { fit(); if (statusEl.textContent === "connecting…") setStatus("video up", true); });
+</script>
+</body>
+</html>
