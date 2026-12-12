@@ -52,7 +52,11 @@ do_install() {
 	free_opt=$(df -Pm "$PREFIX" | awk 'NR==2 {print $4}')
 	free_root=$(df -Pm / | awk 'NR==2 {print $4}')
 	[ "$free_opt" -ge 1200 ] || die "need about 1.2 GB free for $PREFIX, have ${free_opt} MB"
-	[ "$free_root" -ge 500 ] || die "need about 500 MB free on / for packages, have ${free_root} MB"
+	have=$(dpkg-query -W -f='${Status}\n' "${apt_packages[@]}" 2>/dev/null | grep -c 'install ok installed' || true)
+	# A re-run with every package already installed needs no more room on /.
+	if [ "$have" -lt "${#apt_packages[@]}" ]; then
+		[ "$free_root" -ge 500 ] || die "need about 500 MB free on / for packages, have ${free_root} MB"
+	fi
 
 	say "Debian packages"
 	apt-get update -q

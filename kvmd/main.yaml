@@ -40,6 +40,8 @@ kvmd:
         cmd:
             # Same capture settings as install/units/solsticekvm-stream.service.
             # /dev/kvm-video is made by solsticekvm-capture.service (capture/hdmi-setup.sh).
+            # The bundled ustreamer is built without setproctitle, so it rejects
+            # --process-name-prefix and --notify-parent; kvmd works without them.
             - "/usr/local/lib/solsticekvm/ustreamer"
             - "--device=/dev/kvm-video"
             - "--persistent"
@@ -53,8 +55,6 @@ kvmd:
             - "--unix-rm"
             - "--unix-mode=0660"
             - "--exit-on-parent-death"
-            - "--process-name-prefix={process_name_prefix}"
-            - "--notify-parent"
             - "--no-log-colors"
             - "--jpeg-sink=kvmd::ustreamer::jpeg"
             - "--jpeg-sink-mode=0660"
