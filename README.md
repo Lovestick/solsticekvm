@@ -48,7 +48,8 @@ Every step can be undone. Read [Safety](#safety) first.
 2. **Install Debian.** Flash the
    [Solstice-Pod-Linux](https://github.com/NotADevIAmaMeatPopsicle/Solstice-Pod-Linux)
    Debian 12 image to `boot` and `system`, following its guide. Log in as `pod` and
-   **change the default password**.
+   **change the default password**. Then pin the network card's MAC so the pod keeps its
+   IP: `sudo sh install/pin-mac.sh` (the NIC has no fixed MAC of its own).
 3. **Install the KVM kernel.** Build it ([kernel/README.md](kernel/README.md)), RAM-boot it
    once with `fastboot boot`, then flash it ([install/README.md](install/README.md#2-kernel-the-boot-partition)).
    It adds HDMI-in and the USB gadget, and it disables two drivers that froze this SoC at boot.
@@ -72,6 +73,8 @@ Every step can be undone. Read [Safety](#safety) first.
        sudo install -m 600 install/solsticekvm.conf.example /etc/solsticekvm/solsticekvm.conf
        sudoedit /etc/solsticekvm/solsticekvm.conf   # TARGET_NAME, TARGET_MAC, NTFY_URL, ...
        sudo ./kvmd/kvmd-extras.sh wol               # Wake-on-LAN button
+       sudo ./kvmd/kvmd-extras.sh powerkey          # Power key button (clean shutdown request)
+       sudo ./kvmd/kvmd-extras.sh totp              # two-factor login (shows a QR code)
        sudo ./kvmd/kvmd-extras.sh vnc               # VNC on port 5900
        sudo ./kvmd/kvmd-extras.sh ocr               # text recognition (needed by the watcher)
        sudo ./watch/watch.sh install                # crash watcher, then: sudo ./watch/watch.sh test

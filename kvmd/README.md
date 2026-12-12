@@ -43,5 +43,7 @@ instead of kvmd.
 
 - `ocr`: libtesseract and English data (about 55 MB on /). Enables kvmd's "select text from screen" and the crash watcher (`watch/`).
 - `vnc`: kvmd-vnc on port 5900. Log in with a kvmd user over VeNCrypt (TigerVNC works; plain VNC passwords stay off).
-- `wol [MAC [BROADCAST [NAME]]]`: a Wake-on-LAN button in kvmd's GPIO menu. Without arguments it uses `TARGET_MAC`, `TARGET_BROADCAST` and `TARGET_NAME` from `/etc/solsticekvm/solsticekvm.conf`. The MAC stays on the pod.
-- `remove ocr|vnc|wol` undoes each.
+- `wol [MAC [BROADCAST [NAME]]]`: a Wake-on-LAN button in kvmd's GPIO menu. Without arguments it uses `TARGET_MAC`, `TARGET_BROADCAST` and `TARGET_NAME` from `/etc/solsticekvm/solsticekvm.conf`. Given arguments are saved there. The MAC stays on the pod.
+- `powerkey`: a "Power key" button in the same menu (asks for confirmation). It taps the USB keyboard Power key, which most OSes treat as a short press of the power button: a clean shutdown or a prompt. Linux handles it through logind or acpid; check what your target does before relying on it.
+- `totp`: two-factor login with kvmd's built-in TOTP. Run it yourself over SSH, because it prints a QR code for your authenticator app. Afterwards, type your password followed by the 6-digit code with no space, in both the web UI and VNC.
+- `remove ocr|vnc|wol|powerkey|totp` undoes each.
