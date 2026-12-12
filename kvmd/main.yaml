@@ -22,7 +22,9 @@ kvmd:
 
     info:
         hw:
-            vcgencmd_cmd: ["/bin/false"]    # Raspberry Pi tool; kvmd just hides throttling info
+            # Raspberry Pi tool; this stand-in reports "throttled" at 75 C, where the SoC caps its
+            # clocks (/bin/false here made kvmd log a parse error every few seconds).
+            vcgencmd_cmd: ["/usr/lib/kvmd/pod-throttled.sh"]
 
     streamer:
         quality: 80

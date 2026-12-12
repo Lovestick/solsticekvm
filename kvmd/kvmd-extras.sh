@@ -9,6 +9,9 @@
 #                                    # OSes treat as a clean shutdown request (like a short power-button press)
 #   sudo ./kvmd/kvmd-extras.sh nbd          # virtual media from the network: boot an ISO straight from an
 #                                    # http(s)://, nfs:// or sftp:// URL (kvmd's Drive menu), no copy on the pod
+#   sudo ./kvmd/kvmd-extras.sh metrics      # Prometheus metrics at https://<pod>/api/export/prometheus/metrics
+#                                    # without a login (read-only: temperatures, HID/video/drive state)
+#   sudo ./kvmd/kvmd-extras.sh config       # re-apply the repo's kvmd platform config (main.yaml) to an install
 #   sudo ./kvmd/kvmd-extras.sh totp         # two-factor login (run it yourself over SSH: it shows a QR code)
 #   sudo ./kvmd/kvmd-extras.sh remove ocr|vnc|wol|powerkey|totp
 #
@@ -136,6 +139,17 @@ nbd)
 	restart_kvmd
 	echo "Network media on: in kvmd's Drive menu, give an http(s)://, nfs:// or sftp:// URL to an ISO or image."
 	;;
+metrics)
+	printf 'kvmd:\n    prometheus:\n        auth:\n            enabled: false\n' > $O/65-solsticekvm-metrics.yaml
+	restart_kvmd
+	echo "Metrics: https://$(hostname -I | awk '{print $1}')/api/export/prometheus/metrics (no login; scrape with insecure_skip_verify for the self-signed cert)"
+	;;
+config)
+	install -m 644 "$REPO/kvmd/main.yaml" /usr/lib/kvmd/main.yaml
+	install -m 755 "$REPO/kvmd/pod-throttled.sh" /usr/lib/kvmd/pod-throttled.sh
+	restart_kvmd
+	echo "kvmd platform config updated."
+	;;
 totp)
 	[ -t 0 ] || die "run this yourself in an SSH session: it shows a QR code to scan"
 	/opt/kvmd/venv/bin/kvmd-totp init
@@ -154,8 +168,9 @@ remove)
 	     rm -f /etc/systemd/system/kvmd-nbd.service /etc/udev/rules.d/98-kvmd-nbd.rules \
 		/etc/modprobe.d/solsticekvm-nbd.conf /etc/modules-load.d/solsticekvm-nbd.conf
 	     systemctl daemon-reload; restart_kvmd; echo "network media removed (nbd module stays loaded until reboot)" ;;
-	*) die "remove ocr|vnc|wol|powerkey|totp|nbd" ;;
+	metrics) rm -f $O/65-solsticekvm-metrics.yaml; restart_kvmd; echo "metrics login required again" ;;
+	*) die "remove ocr|vnc|wol|powerkey|totp|nbd|metrics" ;;
 	esac
 	;;
-*) sed -n 2,19p "$0"; exit 2 ;;
+*) sed -n 2,22p "$0"; exit 2 ;;
 esac
