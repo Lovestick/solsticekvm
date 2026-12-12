@@ -36,7 +36,7 @@ index 8a177ed..2d45e79 100644
  	SAY("                                           produces small-sized garbage frames. Default: %zu bytes.\n", cap->min_frame_size);
  	SAY("    -T|--allow-truncated-frames  ───────── Allows to handle truncated frames. Useful if the device");
 diff --git a/src/ustreamer/stream.c b/src/ustreamer/stream.c
-index 43a6131..d2ec169 100644
+index 43a6131..433d5c2 100644
 --- a/src/ustreamer/stream.c
 +++ b/src/ustreamer/stream.c
 @@ -23,6 +23,7 @@
@@ -47,7 +47,7 @@ index 43a6131..d2ec169 100644
  #include <stdatomic.h>
  #include <limits.h>
  #include <unistd.h>
-@@ -333,6 +334,14 @@ static void *_jpeg_thread(void *v_ctx) {
+@@ -333,6 +334,18 @@ static void *_jpeg_thread(void *v_ctx) {
  	ldf grab_after_ts = 0;
  	uint fluency_passed = 0;
  
@@ -57,12 +57,34 @@ index 43a6131..d2ec169 100644
 +	uz last_raw_allocated = 0;
 +	uint last_raw_width = 0;
 +	uint last_raw_height = 0;
++	uint last_raw_format = 0;
++	uint last_raw_stride = 0;
 +	ldf last_encode_ts = 0;
++	// The cache lives as long as this capture session: a signal loss or format change
++	// reopens the device and restarts this thread with an empty cache.
 +
  	while (!atomic_load(ctx->stop)) {
  		us_worker_s *const wr = us_workers_pool_wait(stream->enc->run->pool);
  		us_encoder_job_s *const job = wr->job;
-@@ -389,6 +398,38 @@ static void *_jpeg_thread(void *v_ctx) {
+@@ -340,6 +353,9 @@ static void *_jpeg_thread(void *v_ctx) {
+ 		if (job->hw != NULL) {
+ 			us_capture_hwbuf_decref(job->hw);
+ 			job->hw = NULL;
++			if (wr->job_failed || !wr->job_timely) {
++				last_raw_used = 0; // That content was never exposed: don't skip its repeats
++			}
+ 			if (wr->job_failed) {
+ 				// pass
+ 			} else if (wr->job_timely) {
+@@ -362,6 +378,7 @@ static void *_jpeg_thread(void *v_ctx) {
+ 		const bool update_required = (stream->jpeg_sink != NULL && us_memsink_server_check(stream->jpeg_sink, NULL));
+ 		if (!update_required && !_stream_has_jpeg_clients_cached(stream)) {
+ 			US_LOG_VERBOSE("JPEG: Passed encoding because nobody is watching");
++			last_raw_used = 0; // A new viewer gets a fresh frame right away
+ 			us_capture_hwbuf_decref(hw);
+ 			continue;
+ 		}
+@@ -389,6 +406,42 @@ static void *_jpeg_thread(void *v_ctx) {
  		}
  		fluency_passed = 0;
  
@@ -76,6 +98,8 @@ index 43a6131..d2ec169 100644
 +				&& raw->used == last_raw_used
 +				&& raw->width == last_raw_width
 +				&& raw->height == last_raw_height
++				&& raw->format == last_raw_format
++				&& raw->stride == last_raw_stride
 +				&& memcmp(raw->data, last_raw, raw->used) == 0
 +			);
 +			const bool snapshot = (atomic_load(&stream->run->http->snapshot_requested) > 0);
@@ -94,6 +118,8 @@ index 43a6131..d2ec169 100644
 +				last_raw_used = raw->used;
 +				last_raw_width = raw->width;
 +				last_raw_height = raw->height;
++				last_raw_format = raw->format;
++				last_raw_stride = raw->stride;
 +			}
 +			last_encode_ts = now_ts;
 +		}
@@ -101,7 +127,7 @@ index 43a6131..d2ec169 100644
  		const ldf fluency_delay = us_workers_pool_get_fluency_delay(stream->enc->run->pool, wr);
  		grab_after_ts = now_ts + fluency_delay;
  		US_LOG_VERBOSE("JPEG: Fluency: delay=%.03Lf, grab_after=%.03Lf", fluency_delay, grab_after_ts);
-@@ -397,6 +438,7 @@ static void *_jpeg_thread(void *v_ctx) {
+@@ -397,6 +450,7 @@ static void *_jpeg_thread(void *v_ctx) {
  		us_workers_pool_assign(stream->enc->run->pool, wr);
  		US_LOG_DEBUG("JPEG: Assigned new frame in buffer=%d to worker=%s", hw->buf.index, wr->name);
  	}
