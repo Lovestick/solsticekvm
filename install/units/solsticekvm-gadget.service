@@ -7,7 +7,8 @@ Type=oneshot
 RemainAfterExit=yes
 # Exits 1 until the USB controller has probed; retry rather than fail the boot.
 ExecStart=/bin/sh /usr/local/lib/solsticekvm/kvm-gadget.sh kvm
-ExecStop=/bin/sh /usr/local/lib/solsticekvm/kvm-gadget.sh off
+# No ExecStop: changing the gadget at runtime hung the pod's kernel, so it is left as it is
+# and goes away at power-off. Run kvm-gadget.sh off by hand only if you accept that risk.
 Restart=on-failure
 RestartSec=5
 
