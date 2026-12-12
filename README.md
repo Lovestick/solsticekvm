@@ -48,39 +48,39 @@ Every step can be undone. Read [Safety](#safety) first.
 2. **Install Debian.** Flash the
    [Solstice-Pod-Linux](https://github.com/NotADevIAmaMeatPopsicle/Solstice-Pod-Linux)
    Debian 12 image to `boot` and `system`, following its guide. Log in as `pod` and
-   **change the default password**. Then pin the network card's MAC so the pod keeps its
-   IP: `sudo sh install/pin-mac.sh` (the NIC has no fixed MAC of its own).
+   **change the default password**.
 3. **Install the KVM kernel.** Build it ([kernel/README.md](kernel/README.md)), RAM-boot it
    once with `fastboot boot`, then flash it ([install/README.md](install/README.md#2-kernel-the-boot-partition)).
    It adds HDMI-in and the USB gadget, and it disables two drivers that froze this SoC at boot.
-4. **Install the SolsticeKVM base.** HDMI capture setup, tools and the fallback page:
-   [install/README.md](install/README.md#1-userland-the-pods-debian).
-5. **Install kvmd** and make it the default: [kvmd/README.md](kvmd/README.md). It needs
-   about 1.2 GB for `/opt/kvmd`. On the pod, mount the spare `userdata` partition there first, because `/`
-   is only 2 GB ([how](kvmd/README.md#space-for-optkvmd)).
+4. **Make room for kvmd.** `/` is only 2 GB, so mount the spare `userdata` partition at
+   `/opt/kvmd` ([how](kvmd/README.md#space-for-optkvmd)).
+5. **Run the installer** from a checkout on the pod:
 
-       sudo ./kvmd/kvmd-trial.sh install
-       sudo ./kvmd/kvmd-trial.sh default
+       sudo apt-get install -y git
+       git clone https://github.com/Lovestick/solsticekvm && cd solsticekvm
+       sudo ./setup.sh install            # writes /etc/solsticekvm/solsticekvm.conf on first run
+       sudoedit /etc/solsticekvm/solsticekvm.conf   # TARGET_NAME, TARGET_MAC, NTFY_URL, EXTRAS="ocr vnc powerkey watch"
+       sudo ./setup.sh install            # again, to add the extras you listed
        sudo reboot
 
-   Open `https://<pod>/` and log in as `admin` with the password in
-   `/root/kvmd-admin-password`. Change it with
-   `sudo /opt/kvmd/venv/bin/kvmd-htpasswd set admin`.
-6. **Add pod health** (recommended): `sudo ./health/health.sh install`, then reboot once
-   ([health/README.md](health/README.md)).
-7. **Set your site settings** (for the extras), then add what you want:
+   It pins the network card's MAC (the NIC has no fixed MAC of its own, so the IP could
+   change), builds and installs the SolsticeKVM base (the fallback page) on the pod, then installs
+   kvmd and makes it the boot default, adds pod health, and installs the extras listed in
+   `EXTRAS`. Then open `https://<pod>/` and log in as `admin` with the password in
+   `/root/kvmd-admin-password`. Change it with `sudo /opt/kvmd/venv/bin/kvmd-htpasswd set admin`.
+   Optional: `sudo ./kvmd/kvmd-extras.sh totp` for two-factor login.
+6. **Update later** with `sudo ./setup.sh update`. It pulls the new code and reinstalls only
+   what changed. If kvmd doesn't come back afterwards, it restores the previous kvmd and
+   checkout. `sudo ./setup.sh status` shows the state.
 
-       sudo install -m 600 install/solsticekvm.conf.example /etc/solsticekvm/solsticekvm.conf
-       sudoedit /etc/solsticekvm/solsticekvm.conf   # TARGET_NAME, TARGET_MAC, NTFY_URL, ...
-       sudo ./kvmd/kvmd-extras.sh wol               # Wake-on-LAN button
-       sudo ./kvmd/kvmd-extras.sh powerkey          # Power key button (clean shutdown request)
-       sudo ./kvmd/kvmd-extras.sh totp              # two-factor login (shows a QR code)
-       sudo ./kvmd/kvmd-extras.sh vnc               # VNC on port 5900
-       sudo ./kvmd/kvmd-extras.sh ocr               # text recognition (needed by the watcher)
-       sudo ./watch/watch.sh install                # crash watcher + dashcam, then: sudo ./watch/watch.sh test
-       sudo ./watch/watch.sh schedule               # timed wake / shutdown from SCHEDULE_* settings
+<details><summary>Manual install, step by step</summary>
 
-   See [kvmd/README.md](kvmd/README.md#extras-kvmd-extrassh) and [watch/README.md](watch/README.md).
+- Base: [install/README.md](install/README.md#1-userland-the-pods-debian) (cross-built bundle), or `sudo ./install/build-native.sh --start` on the pod.
+- kvmd: `sudo ./kvmd/kvmd-trial.sh install && sudo ./kvmd/kvmd-trial.sh default`, then reboot ([kvmd/README.md](kvmd/README.md)).
+- Health: `sudo ./health/health.sh install` ([health/README.md](health/README.md)).
+- Extras: `kvmd-extras.sh wol|vnc|ocr|powerkey|totp` ([kvmd/README.md](kvmd/README.md#extras-kvmd-extrassh)), and `watch/watch.sh install` and `schedule` ([watch/README.md](watch/README.md)).
+
+</details>
 
 Copy files to the pod with Unix line endings. On Windows, use `git -c core.autocrlf=false`
 or `git archive`.
@@ -124,6 +124,7 @@ What's next: [docs/ROADMAP.md](docs/ROADMAP.md).
 
 | Folder | What |
 | --- | --- |
+| `setup.sh` | One-command install, update (with rollback) and status |
 | `kernel/` | Patch order, KVM config fragment, device-tree fixes, Docker-based cross build |
 | `install/` | SolsticeKVM base: bundle, installer, units, site-config template |
 | `capture/`, `gadget/`, `web/` | HDMI-in setup, legacy USB gadget, fallback page and HID helper |

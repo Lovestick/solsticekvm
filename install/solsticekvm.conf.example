@@ -29,3 +29,7 @@ DASHCAM_FRAMES=60                # frames kept (60 x 5 s = the last 5 minutes)
 # then run: sudo ./watch/watch.sh schedule. Empty = no timer. Use quotes.
 SCHEDULE_WAKE=                   # e.g. "Sun *-*-* 01:50"  Wake-on-LAN
 SCHEDULE_POWERKEY=               # e.g. "Sun *-*-* 05:00"  Power key (clean shutdown request)
+
+# Extras that setup.sh installs (space-separated): ocr vnc powerkey watch
+# (watch = crash watcher + dashcam + schedules; it turns on ocr). A TARGET_MAC adds the WoL button.
+EXTRAS=""
