@@ -56,7 +56,7 @@ extras() {
 	[ -n "$(conf TARGET_MAC)" ] && "$REPO/kvmd/kvmd-extras.sh" wol
 	for e in $list; do
 		case "$e" in
-		ocr|vnc|powerkey|nbd) "$REPO/kvmd/kvmd-extras.sh" "$e" ;;
+		ocr|vnc|powerkey|nbd|metrics) "$REPO/kvmd/kvmd-extras.sh" "$e" ;;
 		watch) "$REPO/kvmd/kvmd-extras.sh" ocr; "$REPO/watch/watch.sh" install; "$REPO/watch/watch.sh" schedule ;;
 		*) echo "warning: unknown EXTRAS entry: $e" ;;
 		esac

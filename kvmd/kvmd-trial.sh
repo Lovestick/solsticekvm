@@ -120,6 +120,7 @@ do_install() {
 		[ -e "/etc/kvmd/$f" ] || cp "$src/configs/kvmd/$f" "/etc/kvmd/$f"
 	done
 	install -m 644 "$REPO/kvmd/main.yaml" /usr/lib/kvmd/main.yaml
+	install -m 755 "$REPO/kvmd/pod-throttled.sh" /usr/lib/kvmd/pod-throttled.sh
 	printf 'PIKVM_MODEL=solstice_sp8096\nPIKVM_VIDEO=tc358840\nPIKVM_BOARD=sp8096\n' > /usr/lib/kvmd/platform
 	chown kvmd:kvmd /etc/kvmd/htpasswd /etc/kvmd/totp.secret
 	chmod 600 /etc/kvmd/htpasswd /etc/kvmd/totp.secret
