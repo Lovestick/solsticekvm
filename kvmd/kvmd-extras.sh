@@ -3,14 +3,18 @@
 #
 #   sudo ./kvmd/kvmd-extras.sh ocr          # text recognition (select text on screen, screen-watch): libtesseract + English
 #   sudo ./kvmd/kvmd-extras.sh vnc          # VNC server on port 5900 (log in with a kvmd user; client needs VeNCrypt, e.g. TigerVNC)
-#   sudo ./kvmd/kvmd-extras.sh wol MAC [BROADCAST] [NAME]   # Wake-on-LAN button in the kvmd GPIO menu
+#   sudo ./kvmd/kvmd-extras.sh wol [MAC [BROADCAST [NAME]]]  # Wake-on-LAN button in the kvmd GPIO menu;
+#                                    # without arguments, TARGET_MAC/BROADCAST/NAME from the config below
 #   sudo ./kvmd/kvmd-extras.sh remove ocr|vnc|wol
 #
-# The WoL MAC and address live only in /etc/kvmd/override.d on the pod, never in this repo.
+# Site settings: /etc/solsticekvm/solsticekvm.conf (template: install/solsticekvm.conf.example).
+# The WoL MAC and address live only on the pod, never in this repo.
 # Each step restarts kvmd (a few seconds without video and keys); the USB gadget is untouched.
 set -euo pipefail
 REPO=$(cd "$(dirname "$0")/.." && pwd)
 O=/etc/kvmd/override.d
+CONF=/etc/solsticekvm/solsticekvm.conf
+conf() { [ -r $CONF ] && sed -n "s/^$1=\([^ #]*\).*/\1/p" $CONF | tail -1 || true; }
 die() { echo "error: $*" >&2; exit 1; }
 [ "$(id -u)" = 0 ] || die "run as root"
 [ -x /opt/kvmd/venv/bin/kvmd ] || die "kvmd is not installed (kvmd-trial.sh install)"
@@ -53,9 +57,10 @@ vnc)
 	echo "VNC on port 5900: log in with a kvmd user (admin). Use a VeNCrypt client such as TigerVNC."
 	;;
 wol)
-	mac=${2:?usage: wol MAC [BROADCAST] [NAME]}
-	ip=${3:-255.255.255.255}
-	name=${4:-Server}
+	mac=${2:-$(conf TARGET_MAC)}
+	ip=${3:-$(conf TARGET_BROADCAST)}; ip=${ip:-255.255.255.255}
+	name=${4:-$(conf TARGET_NAME)}; name=${name:-Server}
+	[ -n "$mac" ] || die "no MAC: give one, or set TARGET_MAC in $CONF"
 	echo "$mac" | grep -qiE '^([0-9a-f]{2}:){5}[0-9a-f]{2}$' || die "bad MAC: $mac"
 	cat > $O/70-solsticekvm-wol.yaml <<YAML
 # Wake-on-LAN for the KVM target. Written by kvmd-extras.sh; local to this pod.
@@ -91,5 +96,5 @@ remove)
 	*) die "remove ocr|vnc|wol" ;;
 	esac
 	;;
-*) sed -n 2,11p "$0"; exit 2 ;;
+*) sed -n 2,13p "$0"; exit 2 ;;
 esac

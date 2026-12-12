@@ -11,11 +11,12 @@ hardware.
 
 | Area | Today |
 | --- | --- |
-| Video | Front HDMI-in at 1080p60 (TC358840 -> CAMSS), streamed by ustreamer as MJPEG, about 30 fps |
+| Video | Front HDMI-in at 1080p60 (TC358840 -> CAMSS), streamed by ustreamer as MJPEG, 15 fps default with unchanged frames skipped |
 | H.264 | Not available: the Venus codec driver is disabled for boot stability ([kernel/](../kernel/)) |
 | Input | USB HID keyboard and mouse over the front USB-C port (configfs gadget) |
-| UI | Custom web page with an access token, Ctrl+Alt+Del and Console 1/2 buttons |
-| Boot | KVM is becoming the default boot |
+| UI | PiKVM kvmd (HTTPS + login, paste, virtual media, WoL, VNC, OCR); custom page kept as fallback |
+| Boot | KVM is the default boot, with hardware watchdog and persistent logs |
+| Alerts | Crash watcher (screen OCR + netconsole) to ntfy |
 
 ### What the hardware gives us (and doesn't)
 
@@ -101,6 +102,15 @@ The tiers below apply either way; with Option A, many items become "configure" i
 - **Exposing the KVM to the public internet.** Use Tailscale or WireGuard instead. ESP-KVM
   gives the same advice.
 - **Wi-Fi and the rescue hotspot.** The pod runs on wired PoE; not worth the effort.
+
+## Progress (2026-12-12)
+
+Done: Tier 0 items 0.1, 0.2 (kvmd login + HTTPS), 0.3, 0.5; option A (kvmd adopted); 1.1, 1.2
+(kvmd shortcuts), 1.3, 1.4 WoL (HID power keys not yet), 1.6, 1.8 jiggler, 2.2 receiver, 3.5 VNC.
+Parked: 3.2 hardware H.264 ([issue 10](https://github.com/Lovestick/solsticekvm/issues/10)).
+Not possible over USB: 2.1 serial console (the pod's USB controller has 3 IN endpoints, all used by
+keyboard, mouse and virtual media). Deferred: 2.4 Home Assistant. Remote access: use an existing VPN
+instead of 1.7.
 
 ## Suggested order
 

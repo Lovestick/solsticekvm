@@ -73,7 +73,7 @@ default-boot install is finished:
 
 1. Install packages and the Python 3.14 venv under `/opt/kvmd` (nothing replaces existing files).
 2. Stop the custom KVM services, start `kvmd-otg`, `kvmd`, `kvmd-nginx`.
-3. Check video, keyboard and mouse against casnas; measure CPU and temperature at 1080p30.
+3. Check video, keyboard and mouse against the target machine; measure CPU and temperature at 1080p30.
 4. If it works, make kvmd the default boot services; if not, re-enable the custom page.
 
 Each write on the pod needs an explicit OK first.

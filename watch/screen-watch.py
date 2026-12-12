@@ -8,14 +8,9 @@ Two sources:
   * network logs: a UDP listener for netconsole (NETCONSOLE_PORT) and optionally plain
     syslog (SYSLOG_PORT). Every line goes to the journal; panic lines raise an alert.
 
-Config: /etc/solsticekvm/watch.conf (KEY=VALUE lines, local to the pod):
-  NTFY_URL=https://ntfy.sh/your-topic     (required to send alerts)
-  NTFY_TOKEN=                             (optional, for a protected server)
-  TARGET_NAME=server
-  INTERVAL=60
-  NETCONSOLE_PORT=6666                    (0 = off)
-  SYSLOG_PORT=0                           (514 to receive plain syslog)
-  COOLDOWN=1800                           (seconds before the same source alerts again)
+Config: /etc/solsticekvm/solsticekvm.conf (see install/solsticekvm.conf.example):
+TARGET_NAME, NTFY_URL, NTFY_TOKEN, WATCH_INTERVAL, NETCONSOLE_PORT, SYSLOG_PORT,
+ALERT_COOLDOWN. An older /etc/solsticekvm/watch.conf, if present, is read after it.
 Run with --once to do one screen check and print the OCR text (no alert),
 or --test to send a test notification.
 """
@@ -28,7 +23,7 @@ import time
 
 import aiohttp
 
-CONF = "/etc/solsticekvm/watch.conf"
+CONFS = ("/etc/solsticekvm/solsticekvm.conf", "/etc/solsticekvm/watch.conf")
 KVMD_SOCK = "/run/kvmd/kvmd.sock"
 PASSWD_FILE = "/root/kvmd-admin-password"
 L = "/usr/local/lib/solsticekvm"
@@ -45,17 +40,20 @@ def log(msg: str) -> None:
 
 
 def load_conf() -> dict:
-    conf = {"NTFY_URL": "", "NTFY_TOKEN": "", "TARGET_NAME": "server", "INTERVAL": "60",
-            "NETCONSOLE_PORT": "6666", "SYSLOG_PORT": "0", "COOLDOWN": "1800"}
-    try:
-        with open(CONF) as f:
-            for line in f:
-                line = line.strip()
-                if line and not line.startswith("#") and "=" in line:
-                    k, v = line.split("=", 1)
-                    conf[k.strip()] = v.strip().strip('"')
-    except FileNotFoundError:
-        pass
+    conf = {"NTFY_URL": "", "NTFY_TOKEN": "", "TARGET_NAME": "server", "WATCH_INTERVAL": "60",
+            "NETCONSOLE_PORT": "6666", "SYSLOG_PORT": "0", "ALERT_COOLDOWN": "1800"}
+    aliases = {"INTERVAL": "WATCH_INTERVAL", "COOLDOWN": "ALERT_COOLDOWN"}
+    for path in CONFS:
+        try:
+            with open(path) as f:
+                for line in f:
+                    line = line.strip()  # inline comments need a space before the #
+                    if line and not line.startswith("#") and "=" in line:
+                        k, v = line.split("=", 1)
+                        k = aliases.get(k.strip(), k.strip())
+                        conf[k] = v.split(" #", 1)[0].strip().strip('"')
+        except FileNotFoundError:
+            pass
     return conf
 
 
@@ -81,7 +79,7 @@ class Alerter:
         self.url = conf["NTFY_URL"]
         self.token = conf["NTFY_TOKEN"]
         self.name = conf["TARGET_NAME"]
-        self.cooldown = int(conf["COOLDOWN"])
+        self.cooldown = int(conf["ALERT_COOLDOWN"])
         self.last: dict = {}
 
     async def send(self, source: str, text: str, jpeg: bytes | None = None) -> None:
@@ -146,7 +144,7 @@ async def check_screen(alerter: Alerter | None) -> str:
 
 
 async def screen_loop(conf: dict, alerter: Alerter) -> None:
-    interval = int(conf["INTERVAL"])
+    interval = int(conf["WATCH_INTERVAL"])
     last = ""
     while True:
         try:
@@ -201,7 +199,7 @@ async def main() -> None:
             await loop.create_datagram_endpoint(lambda k=kind: LogReceiver(k, alerter), local_addr=("0.0.0.0", port))
             log(f"listening for {kind} on UDP {port}")
     if not conf["NTFY_URL"]:
-        log(f"NTFY_URL not set in {CONF}: alerts are only logged")
+        log(f"NTFY_URL not set in {CONFS[0]}: alerts are only logged")
     await screen_loop(conf, alerter)
 
 

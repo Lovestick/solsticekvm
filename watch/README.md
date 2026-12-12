@@ -8,7 +8,7 @@ Alerts your phone (through [ntfy](https://ntfy.sh)) when the KVM target crashes.
 Install (needs kvmd and `kvmd/kvmd-extras.sh ocr`):
 
     sudo ./watch/watch.sh install
-    sudoedit /etc/solsticekvm/watch.conf     # NTFY_URL=https://ntfy.sh/<a long random topic> or your own server
+    sudoedit /etc/solsticekvm/solsticekvm.conf   # NTFY_URL=https://ntfy.sh/<a long random topic> or your own server
     sudo systemctl restart solsticekvm-watch
     sudo ./watch/watch.sh test               # prints the screen's OCR text and sends a test notification
 
@@ -16,4 +16,4 @@ On the target, netconsole sends kernel messages (including the last lines of a p
 
     modprobe netconsole netconsole=@/<target-nic>,6666@<pod-ip>/
 
-On Unraid, that line goes in `/boot/config/go` to survive reboots. Unraid's **Settings > Syslog Server > Remote syslog server** is the no-install alternative (set `SYSLOG_PORT=514`), but it misses the final panic lines.
+On Unraid, that line goes in `/boot/config/go` to survive reboots. Unraid's **Settings > Syslog Server > Remote syslog server** is the no-install alternative (set `SYSLOG_PORT=514` in `solsticekvm.conf`), but it misses the final panic lines.
