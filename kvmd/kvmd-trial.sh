@@ -45,8 +45,13 @@ add_user() { # user group [extra groups]
 
 do_install() {
 	[ -x /usr/local/lib/solsticekvm/ustreamer ] || die "SolsticeKVM is not installed (install/install.sh)"
-	free_mb=$(df -Pm / | awk 'NR==2 {print $4}')
-	[ "$free_mb" -ge 1500 ] || die "need about 1.5 GB free on /, have ${free_mb} MB"
+	# $PREFIX may be its own mount (the pod uses the spare userdata partition); apt still
+	# needs room on /.
+	mkdir -p "$PREFIX"
+	free_opt=$(df -Pm "$PREFIX" | awk 'NR==2 {print $4}')
+	free_root=$(df -Pm / | awk 'NR==2 {print $4}')
+	[ "$free_opt" -ge 1200 ] || die "need about 1.2 GB free for $PREFIX, have ${free_opt} MB"
+	[ "$free_root" -ge 500 ] || die "need about 500 MB free on / for packages, have ${free_root} MB"
 
 	say "Debian packages"
 	apt-get update -q
