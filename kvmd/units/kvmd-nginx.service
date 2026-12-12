@@ -1,0 +1,19 @@
+[Unit]
+Description=SolsticeKVM trial: PiKVM web entrypoint (nginx on 80/443)
+Requires=kvmd.service
+After=kvmd.service network.target
+
+[Service]
+Type=forking
+PIDFile=/run/kvmd/nginx.pid
+PrivateDevices=yes
+Restart=always
+RestartSec=3
+ExecStartPre=/opt/kvmd/venv/bin/kvmd-nginx-mkconf /etc/kvmd/nginx/nginx.conf.mako /run/kvmd/nginx.conf
+# Debian 12's nginx (1.22) lacks the `http2` directive; kvmd sets it to off anyway.
+ExecStartPre=/bin/sed -i -E '/^\s*http2 (on|off);/d' /run/kvmd/nginx.conf
+ExecStart=/usr/sbin/nginx -p /etc/kvmd/nginx -c /run/kvmd/nginx.conf -g 'pid /run/kvmd/nginx.pid; user kvmd-nginx; error_log stderr;'
+ExecReload=/usr/sbin/nginx -s reload -p /etc/kvmd/nginx -c /run/kvmd/nginx.conf -g 'pid /run/kvmd/nginx.pid; user kvmd-nginx; error_log stderr;'
+KillSignal=SIGQUIT
+KillMode=mixed
+TimeoutStopSec=3

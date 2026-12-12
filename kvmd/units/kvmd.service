@@ -1,0 +1,20 @@
+[Unit]
+Description=SolsticeKVM trial: PiKVM main daemon (kvmd)
+Requires=kvmd-otg.service
+Wants=solsticekvm-capture.service
+After=kvmd-otg.service solsticekvm-capture.service network.target
+# Only one program can hold the capture device and the HID gadget.
+Conflicts=solsticekvm-stream.service solsticekvm-web.service
+
+[Service]
+User=kvmd
+Group=kvmd
+Type=simple
+# For the ustreamer build installed by install/install.sh.
+Environment=LD_LIBRARY_PATH=/usr/local/lib/solsticekvm/lib
+ExecStart=/opt/kvmd/venv/bin/kvmd --run
+Restart=always
+RestartSec=3
+AmbientCapabilities=CAP_NET_RAW
+TimeoutStopSec=10
+KillMode=mixed

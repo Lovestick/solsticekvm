@@ -1,7 +1,5 @@
-# Stable names kvmd expects. Install to /etc/udev/rules.d/.
+# Stable names kvmd expects for the USB HID gadget made by kvmd-otg.
+# Video needs no rule: kvmd/main.yaml uses /dev/kvm-video from capture/hdmi-setup.sh.
 KERNEL=="hidg0", GROUP="kvmd", SYMLINK+="kvmd-hid-keyboard"
 KERNEL=="hidg1", GROUP="kvmd", SYMLINK+="kvmd-hid-mouse"
 KERNEL=="hidg2", GROUP="kvmd", SYMLINK+="kvmd-hid-mouse-alt"
-# /dev/kvmd-video: point this at the CAMSS capture node our HDMI-in setup script uses.
-# Fill in the match after checking `udevadm info /dev/videoN` on the pod.
-# SUBSYSTEM=="video4linux", KERNEL=="video[0-9]*", ATTR{name}=="<capture node name>", GROUP="kvmd", SYMLINK+="kvmd-video"

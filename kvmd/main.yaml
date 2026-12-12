@@ -11,7 +11,8 @@ kvmd:
         type: disabled      # no GPIO header; use the WoL GPIO plugin and HID power keys instead
 
     msd:
-        type: otg           # needs an fstab entry with X-kvmd.otgmsd-root (see docs/kvmd-spike.md)
+        type: disabled      # virtual media comes after the trial: needs an fstab entry with
+                            # X-kvmd.otgmsd-root (see docs/kvmd-spike.md), then type: otg
 
     info:
         hw:
@@ -22,17 +23,18 @@ kvmd:
         desired_fps:
             default: 30
             max: 60
-        resolution:
-            default: 1920x1080
         # No --h264-sink: Venus (the hardware encoder) is disabled for boot stability,
         # so kvmd offers the MJPEG stream only. Keep the capture flags in step with
         # the ustreamer command that works on the pod today.
         cmd:
-            - "/usr/local/bin/ustreamer"
-            - "--device=/dev/kvmd-video"
+            # Same capture settings as install/units/solsticekvm-stream.service.
+            # /dev/kvm-video is made by solsticekvm-capture.service (capture/hdmi-setup.sh).
+            - "/usr/local/lib/solsticekvm/ustreamer"
+            - "--device=/dev/kvm-video"
             - "--persistent"
-            - "--dv-timings"
-            - "--encoder=cpu"
+            - "--format=UYVY"
+            - "--resolution=1920x1080"
+            - "--workers=4"
             - "--quality={quality}"
             - "--desired-fps={desired_fps}"
             - "--drop-same-frames=30"
