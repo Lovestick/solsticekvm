@@ -1,0 +1,24 @@
+[Unit]
+Description=SolsticeKVM: PiKVM USB gadget (kvmd-otg) - keyboard, mice, virtual media
+After=sys-kernel-config.mount systemd-modules-load.service opt-kvmd.mount srv-userdata.mount
+Before=kvmd.service
+# Exactly the opposite of the |! conditions in solsticekvm-fallback.conf, so in any partial
+# install exactly one of kvmd-otg and the SolsticeKVM gadget owns the USB port.
+ConditionPathExists=/etc/kvmd/default
+ConditionPathExists=/opt/kvmd/venv/bin/kvmd
+ConditionPathExists=/opt/kvmd/venv/bin/kvmd-otg
+# If the gadget can't be built, bring up the SolsticeKVM gadget and page instead.
+OnFailure=kvmd-fallback.service
+
+[Service]
+Type=oneshot
+# The boot image binds a serial-console gadget ("kvm", acm) to the only USB controller.
+# Unbind it (only unbind: never remove gadget functions at runtime on this pod).
+ExecStartPre=/bin/sh -c 'f=/sys/kernel/config/usb_gadget/kvm/UDC; if [ -e "$$f" ] && [ -n "$$(cat "$$f")" ]; then echo "" > "$$f"; fi'
+ExecStart=/opt/kvmd/venv/bin/kvmd-otg start
+# No ExecStop: removing gadget functions at runtime hung the pod's kernel, so the gadget
+# is only built at boot and left alone until power-off.
+RemainAfterExit=true
+
+[Install]
+WantedBy=multi-user.target

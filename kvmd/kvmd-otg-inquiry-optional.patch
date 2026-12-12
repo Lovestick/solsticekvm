@@ -1,0 +1,14 @@
+diff --git a/kvmd/apps/otg/__init__.py b/kvmd/apps/otg/__init__.py
+index 74d367e..899a4ef 100644
+--- a/kvmd/apps/otg/__init__.py
++++ b/kvmd/apps/otg/__init__.py
+@@ -337,7 +337,8 @@ class _GadgetConfig:
+         _write(join(func_path, "lun.0/ro"), int(not rw))
+         _write(join(func_path, "lun.0/removable"), int(removable))
+         _write(join(func_path, "lun.0/nofua"), int(not fua))
+-        _write(join(func_path, "lun.0/inquiry_string_cdrom"), inquiry_string_cdrom)
++        # Optional: older kernels (e.g. the pod's 6.12) have no inquiry_string_cdrom.
++        _write(join(func_path, "lun.0/inquiry_string_cdrom"), inquiry_string_cdrom, optional=True)
+         _write(join(func_path, "lun.0/inquiry_string"), inquiry_string_flash)
+         if image_path:
+             _write(join(func_path, "lun.0/file"), image_path)
