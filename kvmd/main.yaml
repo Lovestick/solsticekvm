@@ -40,9 +40,10 @@ kvmd:
         cmd:
             # Same capture settings as install/units/solsticekvm-stream.service.
             # /dev/kvm-video is made by solsticekvm-capture.service (capture/hdmi-setup.sh).
-            # The bundled ustreamer is built without setproctitle, so it rejects
-            # --process-name-prefix and --notify-parent; kvmd works without them.
-            - "/usr/local/lib/solsticekvm/ustreamer"
+            # ustreamer is built by kvmd-trial.sh with ustreamer-skip-unchanged.patch and
+            # without setproctitle, so --process-name-prefix and --notify-parent are left out;
+            # kvmd works without them.
+            - "/opt/kvmd/bin/ustreamer"
             - "--device=/dev/kvm-video"
             - "--persistent"
             - "--format=UYVY"
@@ -50,6 +51,7 @@ kvmd:
             - "--workers=4"
             - "--quality={quality}"
             - "--desired-fps={desired_fps}"
+            - "--skip-unchanged=1000"   # no JPEG encode for an unchanged screen, refresh every 1 s
             - "--drop-same-frames=30"
             - "--unix={unix}"
             - "--unix-rm"

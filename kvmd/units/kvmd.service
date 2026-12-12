@@ -10,8 +10,6 @@ Conflicts=solsticekvm-stream.service solsticekvm-web.service
 User=kvmd
 Group=kvmd
 Type=simple
-# For the ustreamer build installed by install/install.sh.
-Environment=LD_LIBRARY_PATH=/usr/local/lib/solsticekvm/lib
 ExecStart=/opt/kvmd/venv/bin/kvmd --run
 Restart=always
 RestartSec=3

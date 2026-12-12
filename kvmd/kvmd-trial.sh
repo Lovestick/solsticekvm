@@ -84,6 +84,13 @@ do_install() {
 	"$uv" pip install -q "${python_deps[@]}"
 	"$uv" pip install -q --no-deps "$PREFIX/src/kvmd"
 	(cd "$PREFIX/src/ustreamer/python" && "$uv" pip install -q .)
+
+	say "ustreamer $USTREAMER_TAG with --skip-unchanged (kvmd/ustreamer-skip-unchanged.patch)"
+	# Skips JPEG encoding of raw frames identical to the last one: a static console then
+	# costs a memcmp per frame instead of a software JPEG encode.
+	git -C "$PREFIX/src/ustreamer" apply "$REPO/kvmd/ustreamer-skip-unchanged.patch"
+	make -C "$PREFIX/src/ustreamer" -j4 WITH_SETPROCTITLE=0 apps >/dev/null
+	install -D -m 755 "$PREFIX/src/ustreamer/src/ustreamer.bin" "$PREFIX/bin/ustreamer"
 	rm -rf "$PREFIX/cache"
 
 	say "Users and groups"
