@@ -7,6 +7,8 @@
 #                                    # without arguments, TARGET_MAC/BROADCAST/NAME from the config below
 #   sudo ./kvmd/kvmd-extras.sh powerkey     # "Power key" button: sends the USB keyboard Power key, which most
 #                                    # OSes treat as a clean shutdown request (like a short power-button press)
+#   sudo ./kvmd/kvmd-extras.sh nbd          # virtual media from the network: boot an ISO straight from an
+#                                    # http(s)://, nfs:// or sftp:// URL (kvmd's Drive menu), no copy on the pod
 #   sudo ./kvmd/kvmd-extras.sh totp         # two-factor login (run it yourself over SSH: it shows a QR code)
 #   sudo ./kvmd/kvmd-extras.sh remove ocr|vnc|wol|powerkey|totp
 #
@@ -106,6 +108,34 @@ powerkey)
 	restart_kvmd
 	echo "Power key button added (GPIO menu: Power, asks for confirmation)."
 	;;
+nbd)
+	modinfo nbd >/dev/null 2>&1 || die "this kernel has no nbd module (CONFIG_BLK_DEV_NBD)"
+	DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends libnfs13
+	apt-get clean
+	VIRTUAL_ENV=/opt/kvmd/venv /opt/kvmd/bootstrap/bin/uv pip install -q paramiko   # sftp://
+	site=$(/opt/kvmd/venv/bin/python -c 'import kvmd, os; print(os.path.dirname(os.path.dirname(kvmd.__file__)))')
+	grep -q 'solsticekvm: SMB' "$site/kvmd/nbd/controller.py" \
+		|| (cd "$site" && git apply -p1 "$REPO/kvmd/kvmd-nbd-optional-remotes.patch")
+	echo "options nbd nbds_max=16" > /etc/modprobe.d/solsticekvm-nbd.conf
+	echo nbd > /etc/modules-load.d/solsticekvm-nbd.conf
+	if [ -e /sys/module/nbd ] && [ ! -e /sys/block/nbd15 ]; then
+		modprobe -r nbd || die "nbd is loaded with fewer than 16 devices and busy; reboot, then run this again"
+	fi
+	modprobe nbd nbds_max=16
+	getent group kvmd-nbd >/dev/null || groupadd --system kvmd-nbd
+	id -u kvmd-nbd >/dev/null 2>&1 || useradd --system --no-create-home --home-dir /nonexistent \
+		--shell /usr/sbin/nologin -g kvmd-nbd kvmd-nbd
+	usermod -aG kvmd kvmd-nbd
+	usermod -aG kvmd-nbd kvmd
+	install -m 644 "$REPO/kvmd/98-kvmd-nbd.rules" /etc/udev/rules.d/
+	udevadm control --reload
+	udevadm trigger --action=add /sys/block/nbd15
+	install -m 644 "$REPO/kvmd/units/kvmd-nbd.service" /etc/systemd/system/
+	systemctl daemon-reload
+	systemctl enable --now kvmd-nbd.service
+	restart_kvmd
+	echo "Network media on: in kvmd's Drive menu, give an http(s)://, nfs:// or sftp:// URL to an ISO or image."
+	;;
 totp)
 	[ -t 0 ] || die "run this yourself in an SSH session: it shows a QR code to scan"
 	/opt/kvmd/venv/bin/kvmd-totp init
@@ -120,8 +150,12 @@ remove)
 	wol) set_conf TARGET_MAC ""; write_power_menu; restart_kvmd; echo "WoL button removed" ;;
 	powerkey) rm -f $L/send-power-key.sh; write_power_menu; restart_kvmd; echo "Power key button removed" ;;
 	totp) /opt/kvmd/venv/bin/kvmd-totp del; echo "2FA off" ;;
-	*) die "remove ocr|vnc|wol|powerkey|totp" ;;
+	nbd) systemctl disable --now kvmd-nbd.service 2>/dev/null || true
+	     rm -f /etc/systemd/system/kvmd-nbd.service /etc/udev/rules.d/98-kvmd-nbd.rules \
+		/etc/modprobe.d/solsticekvm-nbd.conf /etc/modules-load.d/solsticekvm-nbd.conf
+	     systemctl daemon-reload; restart_kvmd; echo "network media removed (nbd module stays loaded until reboot)" ;;
+	*) die "remove ocr|vnc|wol|powerkey|totp|nbd" ;;
 	esac
 	;;
-*) sed -n 2,17p "$0"; exit 2 ;;
+*) sed -n 2,19p "$0"; exit 2 ;;
 esac

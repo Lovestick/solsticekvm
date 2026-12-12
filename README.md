@@ -18,7 +18,8 @@ This project is unaffiliated with Mersive.
 ## What you get
 
 - **PiKVM's web UI (kvmd)** over HTTPS with a login: live video, keyboard and mouse, paste as
-  keystrokes, shortcuts, virtual media (boot the target from an ISO or image), screenshots
+  keystrokes, shortcuts, virtual media (boot the target from an ISO or image, uploaded or straight
+  from an HTTP/NFS/SFTP URL), screenshots
   and the mouse jiggler. The old SolsticeKVM page stays as an automatic fallback.
 - **Pod health:** hardware watchdog, reboot on kernel panic, logs kept across reboots and a
   capture check that rebuilds the HDMI pipeline if the stream loses a live signal.
@@ -59,7 +60,7 @@ Every step can be undone. Read [Safety](#safety) first.
        sudo apt-get install -y git
        git clone https://github.com/Lovestick/solsticekvm && cd solsticekvm
        sudo ./setup.sh install            # writes /etc/solsticekvm/solsticekvm.conf on first run
-       sudoedit /etc/solsticekvm/solsticekvm.conf   # TARGET_NAME, TARGET_MAC, NTFY_URL, EXTRAS="ocr vnc powerkey watch"
+       sudoedit /etc/solsticekvm/solsticekvm.conf   # TARGET_NAME, TARGET_MAC, NTFY_URL, EXTRAS="ocr vnc powerkey nbd watch"
        sudo ./setup.sh install            # again, to add the extras you listed
        sudo reboot
 

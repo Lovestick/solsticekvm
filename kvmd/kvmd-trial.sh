@@ -89,6 +89,8 @@ do_install() {
 	"$uv" pip install -q "${python_deps[@]}"
 	# The pod's 6.12 kernel has no lun.0/inquiry_string_cdrom; make kvmd-otg skip it.
 	git -C "$PREFIX/src/kvmd" apply "$REPO/kvmd/kvmd-otg-inquiry-optional.patch"
+	# kvmd-nbd (ISO over the network) would fail to start without pysmbc and paramiko.
+	git -C "$PREFIX/src/kvmd" apply "$REPO/kvmd/kvmd-nbd-optional-remotes.patch"
 	"$uv" pip install -q --no-deps "$PREFIX/src/kvmd"
 	(cd "$PREFIX/src/ustreamer/python" && "$uv" pip install -q .)
 
@@ -214,8 +216,9 @@ do_uninstall() {
 	systemctl stop kvmd-nginx.service kvmd.service 2>/dev/null || true
 	remove_msd
 	say "Removing kvmd files"
-	systemctl disable --now kvmd-vnc.service 2>/dev/null || true   # added by kvmd-extras.sh vnc
-	for u in $KVMD_UNITS $EXTRA_UNITS kvmd-vnc.service; do rm -f "/etc/systemd/system/$u"; done
+	systemctl disable --now kvmd-vnc.service kvmd-nbd.service 2>/dev/null || true   # added by kvmd-extras.sh
+	rm -f /etc/udev/rules.d/98-kvmd-nbd.rules /etc/modprobe.d/solsticekvm-nbd.conf /etc/modules-load.d/solsticekvm-nbd.conf
+	for u in $KVMD_UNITS $EXTRA_UNITS kvmd-vnc.service kvmd-nbd.service; do rm -f "/etc/systemd/system/$u"; done
 	systemctl daemon-reload
 	rm -f /etc/udev/rules.d/99-kvmd-pod.rules /etc/tmpfiles.d/kvmd.conf /root/kvmd-admin-password
 	udevadm control --reload
@@ -223,8 +226,8 @@ do_uninstall() {
 	find "$PREFIX" -mindepth 1 -delete 2>/dev/null || true
 	rmdir "$PREFIX" 2>/dev/null || echo "note: $PREFIX is a mount point; remove its /etc/fstab line by hand"
 	rm -rf /etc/kvmd /usr/share/kvmd /usr/lib/kvmd /var/lib/kvmd /run/kvmd /tmp/kvmd /tmp/kvmd-nginx
-	for u in kvmd-nginx kvmd; do userdel "$u" 2>/dev/null || true; done
-	for g in kvmd-selfauth kvmd-nginx kvmd-media kvmd-pst kvmd-vnc kvmd; do groupdel "$g" 2>/dev/null || true; done
+	for u in kvmd-nginx kvmd-vnc kvmd-nbd kvmd; do userdel "$u" 2>/dev/null || true; done
+	for g in kvmd-selfauth kvmd-nginx kvmd-media kvmd-pst kvmd-vnc kvmd-nbd kvmd; do groupdel "$g" 2>/dev/null || true; done
 	say "Done. Debian packages were left installed: ${apt_packages[*]}"
 }
 

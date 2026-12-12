@@ -1,0 +1,18 @@
+[Unit]
+Description=SolsticeKVM: PiKVM NBD client (kvmd-nbd) - virtual media from HTTP/NFS/SFTP
+After=systemd-modules-load.service
+Before=kvmd.service
+ConditionPathExists=/etc/kvmd/default
+ConditionPathExists=/opt/kvmd/venv/bin/kvmd-nbd
+
+[Service]
+User=kvmd-nbd
+Group=kvmd-nbd
+Type=simple
+Restart=always
+RestartSec=3
+ExecStart=/opt/kvmd/venv/bin/kvmd-nbd --run
+TimeoutStopSec=5
+
+[Install]
+WantedBy=multi-user.target
