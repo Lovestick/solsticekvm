@@ -28,7 +28,7 @@ This project is unaffiliated with Mersive.
 ## Layout
 
 - `kernel/` — patch order, KVM config fragment, Docker-based cross build.
-- `docs/` — hardware access, backup procedure, safety notes.
+- `docs/` — hardware access, backup procedure, safety notes, [feature roadmap](docs/ROADMAP.md).
 
 ## Safety
 
