@@ -89,8 +89,10 @@ do_install() {
 	"$uv" pip install -q "${python_deps[@]}"
 	# The pod's 6.12 kernel has no lun.0/inquiry_string_cdrom; make kvmd-otg skip it.
 	git -C "$PREFIX/src/kvmd" apply "$REPO/kvmd/kvmd-otg-inquiry-optional.patch"
-	# kvmd-nbd (ISO over the network) would fail to start without pysmbc and paramiko.
+	# kvmd-nbd (ISO over the network) would fail to start without pysmbc, paramiko and libnfs 6.
 	git -C "$PREFIX/src/kvmd" apply "$REPO/kvmd/kvmd-nbd-optional-remotes.patch"
+	# kvmd's uv-managed Python has no os.PIDFD_NONBLOCK; without this kvmd-nbd never binds an image.
+	git -C "$PREFIX/src/kvmd" apply "$REPO/kvmd/kvmd-pidfd-nonblock.patch"
 	"$uv" pip install -q --no-deps "$PREFIX/src/kvmd"
 	(cd "$PREFIX/src/ustreamer/python" && "$uv" pip install -q .)
 

@@ -8,7 +8,7 @@
 #   sudo ./kvmd/kvmd-extras.sh powerkey     # "Power key" button: sends the USB keyboard Power key, which most
 #                                    # OSes treat as a clean shutdown request (like a short power-button press)
 #   sudo ./kvmd/kvmd-extras.sh nbd          # virtual media from the network: boot an ISO straight from an
-#                                    # http(s)://, nfs:// or sftp:// URL (kvmd's Drive menu), no copy on the pod
+#                                    # http(s):// or sftp:// URL (kvmd's Drive menu), no copy on the pod
 #   sudo ./kvmd/kvmd-extras.sh metrics      # Prometheus metrics at https://<pod>/api/export/prometheus/metrics
 #                                    # without a login (read-only: temperatures, HID/video/drive state)
 #   sudo ./kvmd/kvmd-extras.sh config       # re-apply the repo's kvmd platform config (main.yaml) to an install
@@ -113,12 +113,17 @@ powerkey)
 	;;
 nbd)
 	modinfo nbd >/dev/null 2>&1 || die "this kernel has no nbd module (CONFIG_BLK_DEV_NBD)"
-	DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends libnfs13
-	apt-get clean
+	# No nfs://: kvmd's libnfs binding needs libnfs 6, Debian bookworm has 4 (the patch leaves NFS out).
 	VIRTUAL_ENV=/opt/kvmd/venv /opt/kvmd/bootstrap/bin/uv pip install -q paramiko   # sftp://
 	site=$(/opt/kvmd/venv/bin/python -c 'import kvmd, os; print(os.path.dirname(os.path.dirname(kvmd.__file__)))')
-	grep -q 'solsticekvm: SMB' "$site/kvmd/nbd/controller.py" \
-		|| (cd "$site" && git apply -p1 "$REPO/kvmd/kvmd-nbd-optional-remotes.patch")
+	c="$site/kvmd/nbd/controller.py"
+	if ! grep -q 'NFS (libnfs >= 6)' "$c"; then
+		grep -q 'solsticekvm: SMB' "$c" && die "$c has an older solsticekvm patch; reinstall kvmd (kvmd-trial.sh install), then run this again"
+		(cd "$site" && git apply -p1 "$REPO/kvmd/kvmd-nbd-optional-remotes.patch")
+	fi
+	# kvmd-nbd waits on its worker with os.PIDFD_NONBLOCK, which kvmd's Python lacks.
+	grep -q 'solsticekvm: the uv-managed Python' "$site/kvmd/aiomulti.py" \
+		|| (cd "$site" && git apply -p1 "$REPO/kvmd/kvmd-pidfd-nonblock.patch")
 	echo "options nbd nbds_max=16" > /etc/modprobe.d/solsticekvm-nbd.conf
 	echo nbd > /etc/modules-load.d/solsticekvm-nbd.conf
 	if [ -e /sys/module/nbd ] && [ ! -e /sys/block/nbd15 ]; then
@@ -137,7 +142,8 @@ nbd)
 	systemctl daemon-reload
 	systemctl enable --now kvmd-nbd.service
 	restart_kvmd
-	echo "Network media on: in kvmd's Drive menu, give an http(s)://, nfs:// or sftp:// URL to an ISO or image."
+	echo "Network media on: in kvmd's Drive menu, give an http(s):// or sftp:// URL to an ISO or image."
+	echo "An http server must answer Range requests with 206 (python3 -m http.server does not)."
 	;;
 metrics)
 	printf 'kvmd:\n    prometheus:\n        auth:\n            enabled: false\n' > $O/65-solsticekvm-metrics.yaml
