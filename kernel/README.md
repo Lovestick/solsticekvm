@@ -66,19 +66,25 @@ backtrace never answers. RAM-boot tests on 2026-12-11, logged over the USB conso
 | 13 | `rmtfs_mem` blocked | 12 OK, then a different hang (below) |
 | 14 | `rmtfs_mem` and `venus_core`/`venus_dec`/`venus_enc` blocked, heatsink fitted | 30 of 30 OK |
 
-**Cause of the common stall:** `rmtfs_mem`'s probe hands its region to the modem (`qcom,vmid` =
-MSS_MSA in `msm8996.dtsi`) with `qcom_scm_assign_mem()`. On this pod's TrustZone that call sometimes never
-returns. In good boots the probe finishes in about 3 ms. The pod has no use for the modem's remote file
+**Cause of the common stall:** the `initcall_debug` log shows `qcom_rmtfs_mem_init` starting and never
+returning in the stalled boot (in good boots it finishes in about 3 ms). The probe's one call out of Linux
+is `qcom_scm_assign_mem()`, which hands the region to the modem (`qcom,vmid` = MSS_MSA in `msm8996.dtsi`)
+through TrustZone, so that call is the likely place it hangs. The log does not trace inside the probe, so
+this is inferred, not observed. The pod has no use for the modem's remote file
 system, so `sp8096-no-rmtfs.dtsi` disables the node. The tested equivalent was blocking the module
 (`install rmtfs_mem /bin/false` in modprobe.d); the device-tree form is not yet boot-tested.
 The `TLB sync timed out` lines seen in one earlier stall were a symptom of the dead CPU, not the cause.
 
-**Open:** with `rmtfs_mem` blocked, 1 boot in 13 hung at 8.85 s with a different signature: the console
+**Second hang:** with `rmtfs_mem` blocked, 1 boot in 13 hung at 8.85 s with a different signature: the console
 stopped completely and no RCU report printed. In flight: `venus_core`, `hci_uart` (ROME setup),
 `snd_soc_apq8096`, `videodev`, `bluetooth`. Suspect: `venus_core`, which also makes TrustZone (PAS) calls
 when it loads firmware. Test 14 blocked `rmtfs_mem` and the Venus modules together, with the same kernel and logging as test 13: 30 of 30 boots were clean. A 1-in-13 hang would give 30 clean boots only about 9% of the time, so Venus is the likely cause, though not proven. Blocking it costs the hardware video encoder; the KVM can stream MJPEG without it.
+`sp8096-no-venus.dtsi` disables the node in the device tree; like the `rmtfs_mem` one, that form is
+not yet boot-tested (test 15 will check both).
 
-Temperatures with the heatsink fitted: 40 to 49 °C in these loops (51 to 56 °C without it). Heat was ruled out.
+Temperatures were logged once per boot, not at the moment of a stall: 40 to 53 °C with the heatsink fitted,
+51 to 56 °C without it. Stalls happened at both, and test 14 ran 30 clean boots at 50 to 53 °C, so heat
+is unlikely to be the cause, though the stall-time temperature was never measured.
 
 ## Packing
 
