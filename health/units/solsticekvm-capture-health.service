@@ -1,0 +1,7 @@
+[Unit]
+Description=SolsticeKVM: capture health check (rebuild capture if the streamer loses a live signal)
+After=solsticekvm-capture.service
+
+[Service]
+Type=oneshot
+ExecStart=/bin/bash /usr/local/lib/solsticekvm/capture-health.sh
