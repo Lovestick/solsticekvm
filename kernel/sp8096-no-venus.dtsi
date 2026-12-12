@@ -1,0 +1,11 @@
+// SPDX-License-Identifier: GPL-2.0
+/*
+ * Keep the Venus video codec off on the SP8096. With rmtfs_mem already off,
+ * 1 boot in 13 still hung about 9 s in, with every CPU stopping while
+ * venus_core was probing (it loads firmware through TrustZone). With Venus
+ * blocked as well, 30 of 30 boots were clean. The KVM streams MJPEG and does
+ * not need the hardware encoder.
+ */
+&venus {
+	status = "disabled";
+};
