@@ -10,13 +10,14 @@ Two sources:
 
 Config: /etc/solsticekvm/solsticekvm.conf (see install/solsticekvm.conf.example):
 TARGET_NAME, NTFY_URL, NTFY_TOKEN, WATCH_INTERVAL, NETCONSOLE_PORT, SYSLOG_PORT,
-ALERT_COOLDOWN. An older /etc/solsticekvm/watch.conf, if present, is read after it.
+ALERT_COOLDOWN, DASHCAM_INTERVAL (0 = no dashcam), DASHCAM_FRAMES. An older /etc/solsticekvm/watch.conf, if present, is read after it.
 Run with --once to do one screen check and print the OCR text (no alert),
 or --test to send a test notification.
 """
 import asyncio
 import os
 import re
+import shutil
 import subprocess
 import sys
 import time
@@ -25,7 +26,8 @@ import aiohttp
 
 CONFS = ("/etc/solsticekvm/solsticekvm.conf", "/etc/solsticekvm/watch.conf")
 KVMD_SOCK = "/run/kvmd/kvmd.sock"
-PASSWD_FILE = "/root/kvmd-admin-password"
+DASHCAM_DIR = "/run/solsticekvm/dashcam"          # RAM ring of recent frames
+INCIDENT_DIR = "/var/lib/solsticekvm/incidents"   # kept copies, last 3
 L = "/usr/local/lib/solsticekvm"
 PANIC = re.compile(
     r"kernel panic|not syncing|call trace|general protection fault|\bbug: |\boops\b|"
@@ -41,7 +43,8 @@ def log(msg: str) -> None:
 
 def load_conf() -> dict:
     conf = {"NTFY_URL": "", "NTFY_TOKEN": "", "TARGET_NAME": "server", "WATCH_INTERVAL": "60",
-            "NETCONSOLE_PORT": "6666", "SYSLOG_PORT": "0", "ALERT_COOLDOWN": "1800"}
+            "NETCONSOLE_PORT": "6666", "SYSLOG_PORT": "0", "ALERT_COOLDOWN": "1800",
+            "DASHCAM_INTERVAL": "5", "DASHCAM_FRAMES": "60"}
     aliases = {"INTERVAL": "WATCH_INTERVAL", "COOLDOWN": "ALERT_COOLDOWN"}
     for path in CONFS:
         try:
@@ -88,6 +91,11 @@ class Alerter:
             log(f"alert ({source}) suppressed by cooldown")
             return
         self.last[source] = now
+        if source != "test":
+            saved = save_incident()
+            if saved:
+                text += f"\n(screen history saved on the pod: {saved})"
+                log(f"alert ({source}): dashcam frames saved to {saved}")
         if not self.url:
             log(f"alert ({source}) but NTFY_URL is not set: {text[:200]}")
             return
@@ -110,10 +118,10 @@ class Alerter:
 
 
 async def kvmd_snapshot(ocr: bool) -> bytes | None:
-    with open(PASSWD_FILE) as f:
-        auth = {"X-KVMD-User": "admin", "X-KVMD-Passwd": f.read().strip()}
+    # No password: kvmd lets root in over its UNIX socket (auth.usc.kvmd_users), which
+    # keeps working with two-factor login turned on.
     conn = aiohttp.UnixConnector(path=KVMD_SOCK)
-    async with aiohttp.ClientSession(connector=conn, headers=auth,
+    async with aiohttp.ClientSession(connector=conn,
                                      timeout=aiohttp.ClientTimeout(total=60)) as s:
         # kvmd only runs the streamer while a websocket client wants video: be one, briefly.
         async with s.ws_connect("http://localhost/ws?stream=1"):
@@ -155,6 +163,66 @@ async def screen_loop(conf: dict, alerter: Alerter) -> None:
             log(f"screen: {state}")
             last = state
         await asyncio.sleep(interval)
+
+
+async def dashcam_loop(conf: dict) -> None:
+    """While the target shows a picture, keep a frame every DASHCAM_INTERVAL s in a RAM ring.
+
+    The streamer has to run for this, so it costs CPU while there is a signal (with the
+    skip-unchanged patch, about a third of a core on a static screen). No signal, no cost.
+    """
+    interval = int(conf["DASHCAM_INTERVAL"])
+    keep = int(conf["DASHCAM_FRAMES"])
+    if interval <= 0:
+        return
+    os.makedirs(DASHCAM_DIR, exist_ok=True)
+    while True:
+        if not bridge_has_signal():
+            await asyncio.sleep(interval)
+            continue
+        try:
+            conn = aiohttp.UnixConnector(path=KVMD_SOCK)
+            async with aiohttp.ClientSession(connector=conn, timeout=aiohttp.ClientTimeout(total=30)) as s:
+                async with s.ws_connect("http://localhost/ws?stream=1"):
+                    log("dashcam: recording")
+                    misses = 0
+                    while misses < 3:
+                        await asyncio.sleep(interval)
+                        async with s.get("http://localhost/streamer/snapshot") as r:
+                            if r.status != 200:
+                                misses += 1
+                                continue
+                            data = await r.read()
+                        misses = 0
+                        name = os.path.join(DASHCAM_DIR, time.strftime("%Y%m%d-%H%M%S") + ".jpg")
+                        with open(name + ".tmp", "wb") as f:
+                            f.write(data)
+                        os.replace(name + ".tmp", name)
+                        frames = sorted(f for f in os.listdir(DASHCAM_DIR) if f.endswith(".jpg"))
+                        for old in frames[:-keep]:
+                            os.unlink(os.path.join(DASHCAM_DIR, old))
+                    log("dashcam: paused (no signal)")
+        except Exception as ex:
+            log(f"dashcam: error {ex!r}")
+            await asyncio.sleep(interval)
+
+
+def save_incident() -> str:
+    """Copy the dashcam ring to disk for an alert; keep the last 3 incidents."""
+    try:
+        frames = sorted(f for f in os.listdir(DASHCAM_DIR) if f.endswith(".jpg"))
+    except FileNotFoundError:
+        return ""
+    if not frames:
+        return ""
+    dst = os.path.join(INCIDENT_DIR, time.strftime("%Y%m%d-%H%M%S"))
+    os.makedirs(dst, exist_ok=True)
+    for f in frames:
+        with open(os.path.join(DASHCAM_DIR, f), "rb") as a, open(os.path.join(dst, f), "wb") as b:
+            b.write(a.read())
+    for old in sorted(os.listdir(INCIDENT_DIR))[:-3]:
+        shutil.rmtree(os.path.join(INCIDENT_DIR, old), ignore_errors=True)
+    return dst
 
 
 class LogReceiver(asyncio.DatagramProtocol):
@@ -200,6 +268,7 @@ async def main() -> None:
             log(f"listening for {kind} on UDP {port}")
     if not conf["NTFY_URL"]:
         log(f"NTFY_URL not set in {CONFS[0]}: alerts are only logged")
+    asyncio.ensure_future(dashcam_loop(conf))
     await screen_loop(conf, alerter)
 
 
