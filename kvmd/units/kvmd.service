@@ -3,8 +3,11 @@ Description=SolsticeKVM trial: PiKVM main daemon (kvmd)
 Requires=solsticekvm-gadget.service
 Wants=solsticekvm-capture.service
 After=solsticekvm-gadget.service solsticekvm-capture.service network.target
-# Only one program can hold the capture device and write to the HID gadget.
-Conflicts=solsticekvm-stream.service solsticekvm-web.service
+# kvmd lives on the data area; if that didn't mount, skip and let the SolsticeKVM page run
+# (see kvmd/solsticekvm-fallback.conf). kvmd-trial.sh start stops the page before kvmd.
+ConditionPathExists=/opt/kvmd/venv/bin/kvmd
+# nofail mounts are not ordered before local-fs.target: wait for them before the check.
+After=opt-kvmd.mount srv-userdata.mount
 
 [Service]
 User=kvmd
@@ -16,3 +19,6 @@ RestartSec=3
 AmbientCapabilities=CAP_NET_RAW
 TimeoutStopSec=10
 KillMode=mixed
+
+[Install]
+WantedBy=multi-user.target

@@ -4,10 +4,13 @@
 #   sudo ./kvmd/kvmd-trial.sh install    # packages, Python 3.14 venv, kvmd, config, units (starts nothing)
 #   sudo ./kvmd/kvmd-trial.sh start      # stop the SolsticeKVM page and stream, start kvmd
 #   sudo ./kvmd/kvmd-trial.sh stop       # stop kvmd, bring the SolsticeKVM services back
+#   sudo ./kvmd/kvmd-trial.sh default    # start kvmd at boot instead of the page (falls back to the page)
+#   sudo ./kvmd/kvmd-trial.sh undefault  # start the SolsticeKVM page at boot again
 #   sudo ./kvmd/kvmd-trial.sh status
 #   sudo ./kvmd/kvmd-trial.sh uninstall  # remove everything install added (Debian packages stay)
 #
-# kvmd's units are never enabled, so a reboot always comes back as the SolsticeKVM page.
+# Until `default` is run, kvmd's units stay disabled and a reboot comes back as the
+# SolsticeKVM page. After `default`, the page still starts if kvmd's data area is missing.
 # Needs internet on the pod (Debian mirrors, PyPI, GitHub). Run from a checkout of this repo.
 set -euo pipefail
 
@@ -145,16 +148,44 @@ do_install() {
 do_start() {
 	[ -e /etc/systemd/system/kvmd.service ] || die "not installed"
 	say "Starting kvmd (this stops the SolsticeKVM page and stream; the gadget stays)"
+	# Only one program can hold the capture device and write to the HID gadget.
+	systemctl stop solsticekvm-web.service solsticekvm-stream.service
 	systemctl start kvmd-nginx.service
 	sleep 3
 	do_status
 }
 
 do_stop() {
+	[ ! -e /etc/kvmd/default ] || die "kvmd is the boot default; run '$0 undefault' first"
 	say "Stopping kvmd and restoring the SolsticeKVM services"
 	systemctl stop $KVMD_UNITS kvmd-otg.service 2>/dev/null || true
 	systemctl start $SOLSTICE_UNITS
 	do_status
+}
+
+FALLBACK_UNITS="solsticekvm-stream.service solsticekvm-web.service"
+
+do_default() {
+	[ -x "$PREFIX/venv/bin/kvmd" ] || die "not installed"
+	say "Making kvmd the boot default (SolsticeKVM page as fallback)"
+	for u in $FALLBACK_UNITS; do
+		install -D -m 644 "$REPO/kvmd/solsticekvm-fallback.conf" "/etc/systemd/system/$u.d/kvmd-fallback.conf"
+	done
+	for u in $KVMD_UNITS; do install -m 644 "$REPO/kvmd/units/$u" "/etc/systemd/system/$u"; done
+	touch /etc/kvmd/default
+	systemctl daemon-reload
+	systemctl enable kvmd.service kvmd-nginx.service
+	systemctl is-active -q kvmd.service || do_start
+	do_status
+}
+
+do_undefault() {
+	say "Making the SolsticeKVM page the boot default again"
+	rm -f /etc/kvmd/default
+	systemctl disable kvmd.service kvmd-nginx.service 2>/dev/null || true
+	for u in $FALLBACK_UNITS; do rm -rf "/etc/systemd/system/$u.d/kvmd-fallback.conf"; done
+	systemctl daemon-reload
+	say "Done. kvmd keeps running until '$0 stop' or a reboot."
 }
 
 do_status() {
@@ -163,6 +194,7 @@ do_status() {
 }
 
 do_uninstall() {
+	[ ! -e /etc/kvmd/default ] || do_undefault
 	do_stop
 	say "Removing kvmd files"
 	for u in $KVMD_UNITS kvmd-otg.service; do rm -f "/etc/systemd/system/$u"; done
@@ -182,7 +214,9 @@ case "${1:-}" in
 	install) do_install ;;
 	start) do_start ;;
 	stop) do_stop ;;
+	default) do_default ;;
+	undefault) do_undefault ;;
 	status) do_status ;;
 	uninstall) do_uninstall ;;
-	*) sed -n '2,9p' "$0"; exit 2 ;;
+	*) sed -n '2,11p' "$0"; exit 2 ;;
 esac

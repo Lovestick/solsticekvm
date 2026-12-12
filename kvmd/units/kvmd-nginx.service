@@ -2,6 +2,9 @@
 Description=SolsticeKVM trial: PiKVM web entrypoint (nginx on 80/443)
 Requires=kvmd.service
 After=kvmd.service network.target
+ConditionPathExists=/opt/kvmd/venv/bin/kvmd
+# nofail mounts are not ordered before local-fs.target: wait for them before the check.
+After=opt-kvmd.mount srv-userdata.mount
 
 [Service]
 Type=forking
@@ -17,3 +20,6 @@ ExecReload=/usr/sbin/nginx -s reload -p /etc/kvmd/nginx -c /run/kvmd/nginx.conf 
 KillSignal=SIGQUIT
 KillMode=mixed
 TimeoutStopSec=3
+
+[Install]
+WantedBy=multi-user.target
