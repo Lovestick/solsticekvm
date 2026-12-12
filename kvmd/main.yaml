@@ -1,0 +1,59 @@
+# kvmd platform config for the Solstice pod (SP8096). Install as /usr/lib/kvmd/main.yaml.
+# Local tweaks go in /etc/kvmd/override.yaml, as on PiKVM.
+# Status: validated with `kvmd -m` and run in a cloud test (kvmd 4.244, ustreamer 6.67,
+# Python 3.14). Not yet tried on the pod.
+
+kvmd:
+    hid:
+        type: otg           # /dev/hidg0..2 via kvmd-otg, symlinked by 99-kvmd-pod.rules
+
+    atx:
+        type: disabled      # no GPIO header; use the WoL GPIO plugin and HID power keys instead
+
+    msd:
+        type: otg           # needs an fstab entry with X-kvmd.otgmsd-root (see docs/kvmd-spike.md)
+
+    info:
+        hw:
+            vcgencmd_cmd: ["/bin/false"]    # Raspberry Pi tool; kvmd just hides throttling info
+
+    streamer:
+        quality: 80
+        desired_fps:
+            default: 30
+            max: 60
+        resolution:
+            default: 1920x1080
+        # No --h264-sink: Venus (the hardware encoder) is disabled for boot stability,
+        # so kvmd offers the MJPEG stream only. Keep the capture flags in step with
+        # the ustreamer command that works on the pod today.
+        cmd:
+            - "/usr/local/bin/ustreamer"
+            - "--device=/dev/kvmd-video"
+            - "--persistent"
+            - "--dv-timings"
+            - "--encoder=cpu"
+            - "--quality={quality}"
+            - "--desired-fps={desired_fps}"
+            - "--drop-same-frames=30"
+            - "--unix={unix}"
+            - "--unix-rm"
+            - "--unix-mode=0660"
+            - "--exit-on-parent-death"
+            - "--process-name-prefix={process_name_prefix}"
+            - "--notify-parent"
+            - "--no-log-colors"
+            - "--jpeg-sink=kvmd::ustreamer::jpeg"
+            - "--jpeg-sink-mode=0660"
+
+otg:
+    udc: ""                 # empty = first entry in /sys/class/udc (the pod has one)
+    devices:
+        hid:
+            mouse_alt:
+                start: true # relative mouse for BIOS screens that ignore absolute
+
+vnc:
+    memsink:
+        jpeg:
+            sink: "kvmd::ustreamer::jpeg"
