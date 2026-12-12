@@ -1,5 +1,4 @@
-# Stable names kvmd expects for the USB HID gadget made by kvmd-otg.
+# Stable names kvmd expects for the HID gadget (made by gadget/kvm-gadget.sh in the trial).
 # Video needs no rule: kvmd/main.yaml uses /dev/kvm-video from capture/hdmi-setup.sh.
 KERNEL=="hidg0", GROUP="kvmd", SYMLINK+="kvmd-hid-keyboard"
 KERNEL=="hidg1", GROUP="kvmd", SYMLINK+="kvmd-hid-mouse"
-KERNEL=="hidg2", GROUP="kvmd", SYMLINK+="kvmd-hid-mouse-alt"

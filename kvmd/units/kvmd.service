@@ -1,9 +1,9 @@
 [Unit]
 Description=SolsticeKVM trial: PiKVM main daemon (kvmd)
-Requires=kvmd-otg.service
+Requires=solsticekvm-gadget.service
 Wants=solsticekvm-capture.service
-After=kvmd-otg.service solsticekvm-capture.service network.target
-# Only one program can hold the capture device and the HID gadget.
+After=solsticekvm-gadget.service solsticekvm-capture.service network.target
+# Only one program can hold the capture device and write to the HID gadget.
 Conflicts=solsticekvm-stream.service solsticekvm-web.service
 
 [Service]

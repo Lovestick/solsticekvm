@@ -2,7 +2,7 @@
 # Try PiKVM's kvmd on the pod alongside the SolsticeKVM page, without replacing it.
 #
 #   sudo ./kvmd/kvmd-trial.sh install    # packages, Python 3.14 venv, kvmd, config, units (starts nothing)
-#   sudo ./kvmd/kvmd-trial.sh start      # stop the SolsticeKVM page/stream/gadget, start kvmd
+#   sudo ./kvmd/kvmd-trial.sh start      # stop the SolsticeKVM page and stream, start kvmd
 #   sudo ./kvmd/kvmd-trial.sh stop       # stop kvmd, bring the SolsticeKVM services back
 #   sudo ./kvmd/kvmd-trial.sh status
 #   sudo ./kvmd/kvmd-trial.sh uninstall  # remove everything install added (Debian packages stay)
@@ -17,7 +17,8 @@ PY_VER=3.14
 PREFIX=/opt/kvmd
 REPO=$(cd "$(dirname "$0")/.." && pwd)
 SOLSTICE_UNITS="solsticekvm-gadget.service solsticekvm-stream.service solsticekvm-web.service"
-KVMD_UNITS="kvmd-nginx.service kvmd.service kvmd-otg.service"
+# kvmd uses the SolsticeKVM gadget as is; never tear that gadget down at runtime (it hung the pod).
+KVMD_UNITS="kvmd-nginx.service kvmd.service"
 
 say() { echo "== $*"; }
 die() { echo "error: $*" >&2; exit 1; }
@@ -121,6 +122,7 @@ do_install() {
 	udevadm control --reload
 	install -D -m 644 "$REPO/kvmd/tmpfiles.conf" /etc/tmpfiles.d/kvmd.conf
 	systemd-tmpfiles --create /etc/tmpfiles.d/kvmd.conf
+	rm -f /etc/systemd/system/kvmd-otg.service   # from an earlier version of this trial
 	for u in $KVMD_UNITS; do install -m 644 "$REPO/kvmd/units/$u" "/etc/systemd/system/$u"; done
 	systemctl daemon-reload
 
@@ -131,7 +133,7 @@ do_install() {
 
 do_start() {
 	[ -e /etc/systemd/system/kvmd.service ] || die "not installed"
-	say "Starting kvmd (this stops the SolsticeKVM page, stream and gadget)"
+	say "Starting kvmd (this stops the SolsticeKVM page and stream; the gadget stays)"
 	systemctl start kvmd-nginx.service
 	sleep 3
 	do_status
@@ -139,7 +141,7 @@ do_start() {
 
 do_stop() {
 	say "Stopping kvmd and restoring the SolsticeKVM services"
-	systemctl stop $KVMD_UNITS 2>/dev/null || true
+	systemctl stop $KVMD_UNITS kvmd-otg.service 2>/dev/null || true
 	systemctl start $SOLSTICE_UNITS
 	do_status
 }
@@ -152,11 +154,14 @@ do_status() {
 do_uninstall() {
 	do_stop
 	say "Removing kvmd files"
-	for u in $KVMD_UNITS; do rm -f "/etc/systemd/system/$u"; done
+	for u in $KVMD_UNITS kvmd-otg.service; do rm -f "/etc/systemd/system/$u"; done
 	systemctl daemon-reload
 	rm -f /etc/udev/rules.d/99-kvmd-pod.rules /etc/tmpfiles.d/kvmd.conf /root/kvmd-admin-password
 	udevadm control --reload
-	rm -rf "$PREFIX" /etc/kvmd /usr/share/kvmd /usr/lib/kvmd /var/lib/kvmd /run/kvmd /tmp/kvmd /tmp/kvmd-nginx
+	# $PREFIX may be a mount point; empty it rather than fail on removing it.
+	find "$PREFIX" -mindepth 1 -delete 2>/dev/null || true
+	rmdir "$PREFIX" 2>/dev/null || echo "note: $PREFIX is a mount point; remove its /etc/fstab line by hand"
+	rm -rf /etc/kvmd /usr/share/kvmd /usr/lib/kvmd /var/lib/kvmd /run/kvmd /tmp/kvmd /tmp/kvmd-nginx
 	for u in kvmd-nginx kvmd; do userdel "$u" 2>/dev/null || true; done
 	for g in kvmd-selfauth kvmd-nginx kvmd-media kvmd-pst kvmd-vnc kvmd; do groupdel "$g" 2>/dev/null || true; done
 	say "Done. Debian packages were left installed: ${apt_packages[*]}"

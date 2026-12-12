@@ -7,7 +7,7 @@ Background and findings: [docs/kvmd-spike.md](../docs/kvmd-spike.md).
 | Command | What it does |
 | --- | --- |
 | `sudo ./kvmd/kvmd-trial.sh install` | Debian packages, Python 3.14 (uv) and a venv in `/opt/kvmd`, kvmd 4.244, config, udev rule, systemd units. Replaces PiKVM's default `admin/admin` with a random password in `/root/kvmd-admin-password`. Starts nothing. Needs about 1.2 GB for `/opt/kvmd` (on the pod, the spare userdata partition mounted there with `nofail`) and 500 MB on `/` for packages. Takes a while on the pod (some Python packages compile). |
-| `sudo ./kvmd/kvmd-trial.sh start` | Stops the SolsticeKVM gadget, stream and page, starts kvmd-otg, kvmd and kvmd-nginx (HTTPS on 443, self-signed). |
+| `sudo ./kvmd/kvmd-trial.sh start` | Stops the SolsticeKVM stream and page, starts kvmd and kvmd-nginx (HTTPS on 443, self-signed). kvmd writes to the SolsticeKVM USB gadget, which keeps running: tearing a gadget down at runtime hung the pod's kernel, so the trial doesn't use `kvmd-otg`. |
 | `sudo ./kvmd/kvmd-trial.sh stop` | Stops kvmd, starts the SolsticeKVM services again. |
 | `sudo ./kvmd/kvmd-trial.sh uninstall` | Removes everything `install` added except the Debian packages. |
 
