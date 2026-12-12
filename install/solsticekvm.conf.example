@@ -18,3 +18,14 @@ WATCH_INTERVAL=60                # seconds between screen checks (only when ther
 NETCONSOLE_PORT=6666             # UDP port for netconsole from the target (0 = off)
 SYSLOG_PORT=0                    # UDP port for plain syslog (514 to turn on)
 ALERT_COOLDOWN=1800              # seconds before the same source alerts again
+
+# Dashcam: while the target shows a picture, keep a frame every N seconds in RAM; a crash
+# alert saves them to /var/lib/solsticekvm/incidents (last 3). Costs CPU only while
+# there is a signal.
+DASHCAM_INTERVAL=5               # seconds between frames (0 = off)
+DASHCAM_FRAMES=60                # frames kept (60 x 5 s = the last 5 minutes)
+
+# Schedules (systemd OnCalendar format, check with: systemd-analyze calendar "..."),
+# then run: sudo ./watch/watch.sh schedule. Empty = no timer. Use quotes.
+SCHEDULE_WAKE=                   # e.g. "Sun *-*-* 01:50"  Wake-on-LAN
+SCHEDULE_POWERKEY=               # e.g. "Sun *-*-* 05:00"  Power key (clean shutdown request)

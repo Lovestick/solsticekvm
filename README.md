@@ -77,7 +77,8 @@ Every step can be undone. Read [Safety](#safety) first.
        sudo ./kvmd/kvmd-extras.sh totp              # two-factor login (shows a QR code)
        sudo ./kvmd/kvmd-extras.sh vnc               # VNC on port 5900
        sudo ./kvmd/kvmd-extras.sh ocr               # text recognition (needed by the watcher)
-       sudo ./watch/watch.sh install                # crash watcher, then: sudo ./watch/watch.sh test
+       sudo ./watch/watch.sh install                # crash watcher + dashcam, then: sudo ./watch/watch.sh test
+       sudo ./watch/watch.sh schedule               # timed wake / shutdown from SCHEDULE_* settings
 
    See [kvmd/README.md](kvmd/README.md#extras-kvmd-extrassh) and [watch/README.md](watch/README.md).
 
