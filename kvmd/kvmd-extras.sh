@@ -76,7 +76,7 @@ kvmd:
             header:
                 title: Power
             table:
-                - ["#$name", "wol_target|Wake-on-LAN"]
+                - ["#$name", "wol_target|confirm|Wake-on-LAN"]
 YAML
 	restart_kvmd
 	echo "WoL button added (GPIO menu: Power)."
