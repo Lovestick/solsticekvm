@@ -2,7 +2,10 @@
 Description=SolsticeKVM: PiKVM USB gadget (kvmd-otg) - keyboard, mice, virtual media
 After=sys-kernel-config.mount systemd-modules-load.service opt-kvmd.mount srv-userdata.mount
 Before=kvmd.service
+# Exactly the opposite of the |! conditions in solsticekvm-fallback.conf, so in any partial
+# install exactly one of kvmd-otg and the SolsticeKVM gadget owns the USB port.
 ConditionPathExists=/etc/kvmd/default
+ConditionPathExists=/opt/kvmd/venv/bin/kvmd
 ConditionPathExists=/opt/kvmd/venv/bin/kvmd-otg
 # If the gadget can't be built, bring up the SolsticeKVM gadget and page instead.
 OnFailure=kvmd-fallback.service
