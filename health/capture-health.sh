@@ -1,6 +1,6 @@
 #!/bin/bash
 # Capture health check, run every 30 s by solsticekvm-capture-health.timer.
-# If the HDMI bridge has a 1080p signal but the running streamer reports no
+# If the HDMI bridge has a signal but the running streamer reports no
 # source twice in a row, rebuild the capture graph (hdmi-setup.sh) and restart
 # whichever streamer is active (kvmd's or the SolsticeKVM one). A source that is
 # off, asleep or blanked shows no signal at the bridge and is left alone.
@@ -18,7 +18,7 @@ for n in /sys/class/video4linux/v4l-subdev*; do
 	grep -q '^tc358840' "$n/name" 2>/dev/null && sd=/dev/$(basename "$n") && break
 done
 [ -n "$sd" ] || { log "no tc358840 subdevice"; exit 0; }
-"$V4L2CTL" -d "$sd" --query-dv-timings 2>/dev/null | grep -q 'Active width: 1920' && signal=1 || signal=0
+"$V4L2CTL" -d "$sd" --query-dv-timings 2>/dev/null | grep -qE 'Active width: [1-9]' && signal=1 || signal=0
 
 if systemctl -q is-active kvmd.service; then
 	unit=kvmd.service

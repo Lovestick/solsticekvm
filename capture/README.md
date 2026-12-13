@@ -23,3 +23,13 @@ script finished in 3 s, the source locked at 1080p60, and capture ran at 60 fps.
 booted. A 1080p EDID loaded later changes the video mode but not the console size, so only part of the
 console shows. The host has to boot while the pod already offers the 1080p EDID (the pod set up at boot,
 before the host), or the host needs a fixed console mode of its own.
+
+## Following the source resolution
+
+`hdmi-setup.sh` captures at whatever resolution the source sends, not only 1080p, and
+writes it to `/run/solsticekvm/resolution`. With kvmd, `solsticekvm-mode-watch.service`
+(`kvmd/pod-mode-watch.sh`) checks the bridge every 2 s. When the source switches, for
+example from a 1024x768 BIOS screen to the 1080p console, it rebuilds the capture graph
+without reloading the EDID and restarts ustreamer at the new size. That takes a few
+seconds of "no signal". `make-edid.py 720p|1024x768 OUT.bin` writes a one-mode EDID for
+testing this. The legacy fallback page still captures 1080p only.

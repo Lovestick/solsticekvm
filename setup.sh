@@ -20,7 +20,7 @@ conf() { [ -r $CONF ] && sed -n "s/^$1=\"\{0,1\}\([^\"#]*[^\" #]\)\"\{0,1\}.*/\1
 [ "$(id -u)" = 0 ] || die "run as root (sudo)"
 
 # Hash of everything that goes into the kvmd install, so update rebuilds it only when needed.
-kvmd_hash() { cat "$REPO"/kvmd/kvmd-trial.sh "$REPO"/kvmd/*.patch "$REPO"/kvmd/main.yaml "$REPO"/kvmd/units/* \
+kvmd_hash() { cat "$REPO"/kvmd/kvmd-trial.sh "$REPO"/kvmd/*.patch "$REPO"/kvmd/main.yaml "$REPO"/kvmd/pod-*.sh "$REPO"/kvmd/units/* \
 	"$REPO"/kvmd/tmpfiles.conf "$REPO"/kvmd/*.rules | sha256sum | cut -c1-16; }
 base_hash() { cat "$REPO"/install/*.sh "$REPO"/install/units/* "$REPO"/gadget/* "$REPO"/capture/hdmi-setup.sh \
 	"$REPO"/web/index.html "$REPO"/web/kvm-hid.c | sha256sum | cut -c1-16; }

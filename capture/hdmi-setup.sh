@@ -1,10 +1,15 @@
 #!/bin/bash
 # Bring up HDMI capture on the SP8096: load the bridge and CAMSS drivers, load a
 # 1080p60-max EDID, wait for the source to lock, build the CAMSS media graph and
-# set 1920x1080 UYVY on the capture node. Prints the capture node and links it
-# to /dev/kvm-video. Run as root. Safe to run again (it resets the graph).
+# set UYVY at the source's resolution (1080p normally, but BIOS and boot screens
+# often send 640x480, 720x400 or 1024x768) on the capture node. Prints the
+# capture node, links it to /dev/kvm-video and writes the resolution (WxH) to
+# /run/solsticekvm/resolution for the streamer. Run as root. Safe to run again
+# (it resets the graph).
 #
 #   hdmi-setup.sh [EDID.bin]
+#   SKIP_EDID=1 hdmi-setup.sh   re-lock after a resolution change without
+#                               reloading the EDID (which would toggle hotplug)
 #
 # EDID default: /usr/local/share/solsticekvm/edid-1080p60.bin (make it with
 # hdmi-id-probe/make-audio-test-edid.py from Solstice-Pod-Linux). The bridge has
@@ -15,11 +20,10 @@ set -euo pipefail
 EDID=${1:-/usr/local/share/solsticekvm/edid-1080p60.bin}
 V4L2CTL=${V4L2CTL:-v4l2-ctl}
 MEDIACTL=${MEDIACTL:-media-ctl}
-FMT="UYVY8_1X16/1920x1080 field:none"
 LOCK_WAIT=${LOCK_WAIT:-20}
 
 die() { echo "hdmi-setup: $*" >&2; exit 1; }
-[ -r "$EDID" ] || die "EDID not found: $EDID"
+[ -n "${SKIP_EDID:-}" ] || [ -r "$EDID" ] || die "EDID not found: $EDID"
 
 modprobe qcom_camss
 modprobe tc358840
@@ -46,17 +50,18 @@ done
 [ -n "$MD" ] || die "CAMSS media device not found"
 BRIDGE=$(cat "/sys/class/video4linux/$(basename "$SD")/name")
 
-"$V4L2CTL" -d "$SD" --set-edid="file=$EDID,format=raw"
+[ -n "${SKIP_EDID:-}" ] || "$V4L2CTL" -d "$SD" --set-edid="file=$EDID,format=raw"
 
-locked=""
+W=0; H=0
 for _ in $(seq "$LOCK_WAIT"); do
-	if "$V4L2CTL" -d "$SD" --query-dv-timings 2>/dev/null | grep -q 'Active width: 1920'; then
-		locked=1; break
-	fi
+	read -r W H < <("$V4L2CTL" -d "$SD" --query-dv-timings 2>/dev/null |
+		awk '/Active width:/{w=$3} /Active height:/{h=$3} END{print w+0, h+0}') || true
+	[ "${W:-0}" -gt 0 ] && [ "${H:-0}" -gt 0 ] && break
 	sleep 1
 done
-[ -n "$locked" ] || die "no 1920x1080 HDMI signal after ${LOCK_WAIT}s (source off, asleep, or not 1080p?)"
+[ "${W:-0}" -gt 0 ] && [ "${H:-0}" -gt 0 ] || die "no HDMI signal after ${LOCK_WAIT}s (source off or asleep?)"
 "$V4L2CTL" -d "$SD" --set-dv-bt-timings query >/dev/null
+FMT="UYVY8_1X16/${W}x${H} field:none"
 
 M() { "$MEDIACTL" -d "$MD" "$@"; }
 M -r
@@ -67,7 +72,9 @@ M -l '"msm_ispif0":1->"msm_vfe0_rdi0":0[1]'
 for e in "\"$BRIDGE\":0" '"msm_csiphy0":0' '"msm_csid0":0' '"msm_ispif0":0' '"msm_vfe0_rdi0":0'; do
 	M -V "$e[fmt:$FMT]"
 done
-"$V4L2CTL" -d "$VD" --set-fmt-video=width=1920,height=1080,pixelformat=UYVY
+"$V4L2CTL" -d "$VD" --set-fmt-video=width=$W,height=$H,pixelformat=UYVY
 
 ln -sfn "$VD" /dev/kvm-video
+mkdir -p /run/solsticekvm
+echo "${W}x${H}" > /run/solsticekvm/resolution
 echo "$VD"
