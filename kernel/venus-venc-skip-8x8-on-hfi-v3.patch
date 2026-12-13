@@ -1,16 +1,38 @@
-media: venus: venc: skip H264_TRANSFORM_8X8 on HFI v1/v3
+From: <NAME> <EMAIL>
+Subject: [PATCH] media: venus: venc: set H264 8x8 transform only on HFI v4/v6
 
-venc_set_properties() always sets HFI_PROPERTY_PARAM_VENC_H264_TRANSFORM_8X8,
-but only the HFI v4/v6 packetizer (pkt_session_set_property_4xx) knows it.
-On HFI v3 (msm8996, the SP8096's apq8096) the packetizer returns -EINVAL,
-venc_init_session() fails and every encoder VIDIOC_REQBUFS returns EINVAL.
-Found 2026-12-12 with instrumented modules on an upstream RAM boot; with
-this change 1280x720 and 1920x1080 H.264 encode work (issue 10).
-Applies to Linux 6.12 drivers/media/platform/qcom/venus/venc.c with patch -p1.
+Commit bfee75f73c37 ("media: venus: venc: add support for
+V4L2_CID_MPEG_VIDEO_H264_8X8_TRANSFORM control") made
+venc_set_properties() send HFI_PROPERTY_PARAM_VENC_H264_TRANSFORM_8X8 in
+every H.264 encode session, but only added the property to
+pkt_session_set_property_4xx(). HFI v6 falls back to the 4xx packetizer,
+while the v1 and v3 packetizers have no case for it and return -EINVAL.
+On HFI v1 and v3 platforms (msm8916, msm8939, msm8996, msm8998, sdm660)
+venc_init_session() therefore fails and VIDIOC_REQBUFS on the encoder
+returns -EINVAL, so H.264 encoding does not work at all.
 
+Send the property only on HFI v4 and v6.
+
+The same commit registered V4L2_CID_MPEG_VIDEO_H264_8X8_TRANSFORM for all
+HFI versions. With the property skipped, a High profile client on v1/v3
+could still set the control to 1 and the request would be silently
+ignored. Register the control only on HFI v4 and v6, as is already done
+for the hierarchical coding controls, so that it is not advertised where
+the firmware interface cannot honour it.
+
+Behaviour on HFI v4 and v6 is unchanged.
+
+Fixes: bfee75f73c37 ("media: venus: venc: add support for V4L2_CID_MPEG_VIDEO_H264_8X8_TRANSFORM control")
+Cc: stable@vger.kernel.org
+Signed-off-by: <NAME> <EMAIL>
+---
+(solsticekvm: against Linux 6.12.22, applied by kernel/prepare-tree.sh with patch -p1.
+The upstream copy against mainline differs only in context; see issue 10.)
+
+diff --git a/drivers/media/platform/qcom/venus/venc.c b/drivers/media/platform/qcom/venus/venc.c
 --- a/drivers/media/platform/qcom/venus/venc.c
 +++ b/drivers/media/platform/qcom/venus/venc.c
-@@ -724,15 +724,22 @@
+@@ -724,15 +724,21 @@ static int venc_set_properties(struct venus_inst *inst)
  		if (ret)
  			return ret;
  
@@ -19,10 +41,13 @@ Applies to Linux 6.12 drivers/media/platform/qcom/venus/venc.c with patch -p1.
 -		if (ctr->profile.h264 == V4L2_MPEG_VIDEO_H264_PROFILE_HIGH ||
 -		    ctr->profile.h264 == V4L2_MPEG_VIDEO_H264_PROFILE_CONSTRAINED_HIGH)
 -			h264_transform.enable_type = ctr->h264_8x8_transform;
+-
+-		ret = hfi_session_set_property(inst, ptype, &h264_transform);
+-		if (ret)
+-			return ret;
 +		/*
-+		 * Only the HFI v4 and v6 packetizers know this property. HFI v1
-+		 * and v3 (msm8916, msm8996) reject it with -EINVAL, which failed
-+		 * every encoder REQBUFS on those SoCs.
++		 * Only the HFI v4 and v6 packetizers handle this property;
++		 * HFI v1 and v3 reject it with -EINVAL.
 +		 */
 +		if (IS_V4(inst->core) || IS_V6(inst->core)) {
 +			ptype = HFI_PROPERTY_PARAM_VENC_H264_TRANSFORM_8X8;
@@ -30,10 +55,7 @@ Applies to Linux 6.12 drivers/media/platform/qcom/venus/venc.c with patch -p1.
 +			if (ctr->profile.h264 == V4L2_MPEG_VIDEO_H264_PROFILE_HIGH ||
 +			    ctr->profile.h264 == V4L2_MPEG_VIDEO_H264_PROFILE_CONSTRAINED_HIGH)
 +				h264_transform.enable_type = ctr->h264_8x8_transform;
- 
--		ret = hfi_session_set_property(inst, ptype, &h264_transform);
--		if (ret)
--			return ret;
++
 +			ret = hfi_session_set_property(inst, ptype, &h264_transform);
 +			if (ret)
 +				return ret;
@@ -41,3 +63,18 @@ Applies to Linux 6.12 drivers/media/platform/qcom/venus/venc.c with patch -p1.
  
  	}
  
+diff --git a/drivers/media/platform/qcom/venus/venc_ctrls.c b/drivers/media/platform/qcom/venus/venc_ctrls.c
+--- a/drivers/media/platform/qcom/venus/venc_ctrls.c
++++ b/drivers/media/platform/qcom/venus/venc_ctrls.c
+@@ -487,8 +487,9 @@ int venc_ctrl_init(struct venus_inst *inst)
+ 	v4l2_ctrl_new_std(&inst->ctrl_handler, &venc_ctrl_ops,
+ 			  V4L2_CID_MPEG_VIDEO_H264_I_FRAME_MIN_QP, 1, 51, 1, 1);
+ 
+-	v4l2_ctrl_new_std(&inst->ctrl_handler, &venc_ctrl_ops,
+-			  V4L2_CID_MPEG_VIDEO_H264_8X8_TRANSFORM, 0, 1, 1, 1);
++	if (IS_V4(inst->core) || IS_V6(inst->core))
++		v4l2_ctrl_new_std(&inst->ctrl_handler, &venc_ctrl_ops,
++				  V4L2_CID_MPEG_VIDEO_H264_8X8_TRANSFORM, 0, 1, 1, 1);
+ 
+ 	v4l2_ctrl_new_std(&inst->ctrl_handler, &venc_ctrl_ops,
+ 			  V4L2_CID_MPEG_VIDEO_H264_P_FRAME_MIN_QP, 1, 51, 1, 1);
