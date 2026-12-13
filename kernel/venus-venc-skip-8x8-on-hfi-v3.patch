@@ -1,0 +1,43 @@
+media: venus: venc: skip H264_TRANSFORM_8X8 on HFI v1/v3
+
+venc_set_properties() always sets HFI_PROPERTY_PARAM_VENC_H264_TRANSFORM_8X8,
+but only the HFI v4/v6 packetizer (pkt_session_set_property_4xx) knows it.
+On HFI v3 (msm8996, the SP8096's apq8096) the packetizer returns -EINVAL,
+venc_init_session() fails and every encoder VIDIOC_REQBUFS returns EINVAL.
+Found 2026-12-12 with instrumented modules on an upstream RAM boot; with
+this change 1280x720 and 1920x1080 H.264 encode work (issue 10).
+Applies to Linux 6.12 drivers/media/platform/qcom/venus/venc.c with patch -p1.
+
+--- a/drivers/media/platform/qcom/venus/venc.c
++++ b/drivers/media/platform/qcom/venus/venc.c
+@@ -724,15 +724,22 @@
+ 		if (ret)
+ 			return ret;
+ 
+-		ptype = HFI_PROPERTY_PARAM_VENC_H264_TRANSFORM_8X8;
+-		h264_transform.enable_type = 0;
+-		if (ctr->profile.h264 == V4L2_MPEG_VIDEO_H264_PROFILE_HIGH ||
+-		    ctr->profile.h264 == V4L2_MPEG_VIDEO_H264_PROFILE_CONSTRAINED_HIGH)
+-			h264_transform.enable_type = ctr->h264_8x8_transform;
++		/*
++		 * Only the HFI v4 and v6 packetizers know this property. HFI v1
++		 * and v3 (msm8916, msm8996) reject it with -EINVAL, which failed
++		 * every encoder REQBUFS on those SoCs.
++		 */
++		if (IS_V4(inst->core) || IS_V6(inst->core)) {
++			ptype = HFI_PROPERTY_PARAM_VENC_H264_TRANSFORM_8X8;
++			h264_transform.enable_type = 0;
++			if (ctr->profile.h264 == V4L2_MPEG_VIDEO_H264_PROFILE_HIGH ||
++			    ctr->profile.h264 == V4L2_MPEG_VIDEO_H264_PROFILE_CONSTRAINED_HIGH)
++				h264_transform.enable_type = ctr->h264_8x8_transform;
+ 
+-		ret = hfi_session_set_property(inst, ptype, &h264_transform);
+-		if (ret)
+-			return ret;
++			ret = hfi_session_set_property(inst, ptype, &h264_transform);
++			if (ret)
++				return ret;
++		}
+ 
+ 	}
+ 

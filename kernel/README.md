@@ -106,3 +106,13 @@ Without it the HDMI input never probes, even with the driver built.
 
 `CONFIG_VIDEO_TC358840=m` is silently dropped by olddefconfig unless the RFC v2 driver sources and
 their Kconfig/Makefile entries are present; `build.sh` now fails if any option in `kvm.config` is dropped.
+
+## Venus (hardware H.264) encoder fix
+
+`venus-venc-skip-8x8-on-hfi-v3.patch` fixes a mainline 6.12 bug: the encoder always sets
+`HFI_PROPERTY_PARAM_VENC_H264_TRANSFORM_8X8`, which only the HFI v4/v6 packetizer knows.
+On this SoC (HFI v3) every encoder `VIDIOC_REQBUFS` failed with `EINVAL`. With the patch the pod
+encodes 1080p at about 150 fps. The Venus node is still disabled in the KVM DTB
+(`sp8096-no-venus.dtsi`) and its modules are blacklisted, because loading them at boot was
+linked to a rare freeze. Loading them later (`modprobe --ignore-install venus_core venus_enc`
+on a DTB with the node enabled) worked every time in testing. See issue 10.
