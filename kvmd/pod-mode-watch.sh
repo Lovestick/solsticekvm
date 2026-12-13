@@ -10,6 +10,11 @@ export LD_LIBRARY_PATH=$L/lib
 V4L2CTL=$L/v4l2-ctl
 RES=/run/solsticekvm/resolution
 log() { echo "mode-watch: $*"; }
+# Stop ustreamer and wait (up to 3 s) until it has exited and let go of the capture node.
+stop_streamer() {
+	pkill -f '^/opt/kvmd/bin/ustreamer' || return 0
+	for _ in $(seq 30); do pgrep -f '^/opt/kvmd/bin/ustreamer' >/dev/null || return 0; sleep 0.1; done
+}
 
 sd=""
 for _ in $(seq 30); do
@@ -30,12 +35,12 @@ while sleep 2; do
 	[ $count -ge 2 ] || continue
 	log "source changed $cur -> $now: rebuilding capture"
 	for try in 1 2 3; do
-		pkill -f '^/opt/kvmd/bin/ustreamer' && sleep 0.5
+		stop_streamer
 		if SKIP_EDID=1 LOCK_WAIT=3 V4L2CTL=$V4L2CTL MEDIACTL=$L/media-ctl /bin/bash $L/hdmi-setup.sh >/dev/null; then
 			log "capture now $(cat "$RES")"; break
 		fi
 		log "rebuild attempt $try failed"; sleep 1
 	done
-	pkill -f '^/opt/kvmd/bin/ustreamer'   # restart with the size hdmi-setup wrote
+	stop_streamer   # kvmd restarts it with the size hdmi-setup wrote
 	seen=""; count=0
 done
