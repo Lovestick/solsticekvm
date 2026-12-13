@@ -1,6 +1,8 @@
 [Unit]
-Description=SolsticeKVM: PiKVM NBD client (kvmd-nbd) - virtual media from HTTP/NFS/SFTP
-After=systemd-modules-load.service
+Description=SolsticeKVM: PiKVM NBD client (kvmd-nbd) - virtual media from HTTP/SFTP
+# kvmd lives on the data area (a nofail mount, not ordered before local-fs.target): wait for it
+# before the ConditionPathExists check, as kvmd.service does.
+After=systemd-modules-load.service opt-kvmd.mount
 Before=kvmd.service
 ConditionPathExists=/etc/kvmd/default
 ConditionPathExists=/opt/kvmd/venv/bin/kvmd-nbd
@@ -11,6 +13,10 @@ Group=kvmd-nbd
 Type=simple
 Restart=always
 RestartSec=3
+# A stock kernel allows the NBD setup ioctls only with CAP_SYS_ADMIN (PiKVM's own kernel
+# relaxes that check). Grant just that capability; the service still runs as kvmd-nbd.
+AmbientCapabilities=CAP_SYS_ADMIN
+CapabilityBoundingSet=CAP_SYS_ADMIN
 ExecStart=/opt/kvmd/venv/bin/kvmd-nbd --run
 TimeoutStopSec=5
 

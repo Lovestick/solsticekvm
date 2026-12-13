@@ -1,0 +1,14 @@
+diff --git a/kvmd/aiomulti.py b/kvmd/aiomulti.py
+--- a/kvmd/aiomulti.py
++++ b/kvmd/aiomulti.py
+@@ -109,7 +109,9 @@ class AioMpProcess:
+         loop = asyncio.get_running_loop()
+         fut = asyncio.Future()  # type: ignore
+         try:
+-            fd = os.pidfd_open(self.__proc.pid, os.PIDFD_NONBLOCK)
++            # solsticekvm: the uv-managed Python lacks os.PIDFD_NONBLOCK (built against old headers);
++            # the kernel value is O_NONBLOCK.
++            fd = os.pidfd_open(self.__proc.pid, getattr(os, "PIDFD_NONBLOCK", os.O_NONBLOCK))
+         except ProcessLookupError:
+             pass
+         else:
