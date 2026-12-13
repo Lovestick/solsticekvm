@@ -36,6 +36,9 @@ for p in "$SPL"/patches/000[1-4]-*.patch \
   echo "apply ${p##*/}"; git apply "$p"
 done
 
+# Venus encoder on HFI v3 (msm8996): without this, every encoder REQBUFS fails (issue 10).
+echo "apply venus-venc-skip-8x8-on-hfi-v3.patch"; patch -s -p1 < "$KVM_DIR/venus-venc-skip-8x8-on-hfi-v3.patch"
+
 # HDMI-in bridge driver: original RFC v2, then the Linux 6.12 port on top
 git apply --include='drivers/media/i2c/tc358840*' --include='include/media/i2c/tc358840.h' "$MBOX"
 mv include/media/i2c/tc358840.h drivers/media/i2c/
