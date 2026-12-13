@@ -1,0 +1,14 @@
+[Unit]
+Description=SolsticeKVM: follow the HDMI source resolution (BIOS screens)
+After=kvmd.service solsticekvm-capture.service
+PartOf=kvmd.service
+ConditionPathExists=/usr/local/lib/solsticekvm/hdmi-setup.sh
+
+[Service]
+Type=simple
+ExecStart=/bin/bash /usr/lib/kvmd/pod-mode-watch.sh
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=kvmd.service

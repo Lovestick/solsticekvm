@@ -119,8 +119,7 @@ do_install() {
 	for f in meta.yaml override.yaml ipmipasswd vncpasswd totp.secret web.css htpasswd; do
 		[ -e "/etc/kvmd/$f" ] || cp "$src/configs/kvmd/$f" "/etc/kvmd/$f"
 	done
-	install -m 644 "$REPO/kvmd/main.yaml" /usr/lib/kvmd/main.yaml
-	install -m 755 "$REPO/kvmd/pod-throttled.sh" /usr/lib/kvmd/pod-throttled.sh
+	. "$REPO/kvmd/pod-files.sh"; install_pod_files
 	printf 'PIKVM_MODEL=solstice_sp8096\nPIKVM_VIDEO=tc358840\nPIKVM_BOARD=sp8096\n' > /usr/lib/kvmd/platform
 	chown kvmd:kvmd /etc/kvmd/htpasswd /etc/kvmd/totp.secret
 	chmod 600 /etc/kvmd/htpasswd /etc/kvmd/totp.secret
@@ -217,9 +216,9 @@ do_uninstall() {
 	systemctl stop kvmd-nginx.service kvmd.service 2>/dev/null || true
 	remove_msd
 	say "Removing kvmd files"
-	systemctl disable --now kvmd-vnc.service kvmd-nbd.service 2>/dev/null || true   # added by kvmd-extras.sh
+	systemctl disable --now kvmd-vnc.service kvmd-nbd.service solsticekvm-mode-watch.service 2>/dev/null || true   # added by kvmd-extras.sh / install
 	rm -f /etc/udev/rules.d/98-kvmd-nbd.rules /etc/modprobe.d/solsticekvm-nbd.conf /etc/modules-load.d/solsticekvm-nbd.conf
-	for u in $KVMD_UNITS $EXTRA_UNITS kvmd-vnc.service kvmd-nbd.service; do rm -f "/etc/systemd/system/$u"; done
+	for u in $KVMD_UNITS $EXTRA_UNITS kvmd-vnc.service kvmd-nbd.service solsticekvm-mode-watch.service; do rm -f "/etc/systemd/system/$u"; done
 	systemctl daemon-reload
 	rm -f /etc/udev/rules.d/99-kvmd-pod.rules /etc/tmpfiles.d/kvmd.conf /root/kvmd-admin-password
 	udevadm control --reload

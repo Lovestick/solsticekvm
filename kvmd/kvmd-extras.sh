@@ -145,8 +145,7 @@ metrics)
 	echo "Metrics: https://$(hostname -I | awk '{print $1}')/api/export/prometheus/metrics (no login; scrape with insecure_skip_verify for the self-signed cert)"
 	;;
 config)
-	install -m 644 "$REPO/kvmd/main.yaml" /usr/lib/kvmd/main.yaml
-	install -m 755 "$REPO/kvmd/pod-throttled.sh" /usr/lib/kvmd/pod-throttled.sh
+	. "$REPO/kvmd/pod-files.sh"; install_pod_files
 	restart_kvmd
 	echo "kvmd platform config updated."
 	;;

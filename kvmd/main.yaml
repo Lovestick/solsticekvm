@@ -40,11 +40,12 @@ kvmd:
             # ustreamer is built by kvmd-trial.sh with ustreamer-skip-unchanged.patch and
             # without setproctitle, so --process-name-prefix and --notify-parent are left out;
             # kvmd works without them.
-            - "/opt/kvmd/bin/ustreamer"
+            # pod-ustreamer.sh runs /opt/kvmd/bin/ustreamer with --resolution set to what the
+            # HDMI source sends (pod-mode-watch.sh follows changes, e.g. BIOS at 1024x768).
+            - "/usr/lib/kvmd/pod-ustreamer.sh"
             - "--device=/dev/kvm-video"
             - "--persistent"
             - "--format=UYVY"
-            - "--resolution=1920x1080"
             - "--workers=4"
             - "--quality={quality}"
             - "--desired-fps={desired_fps}"
