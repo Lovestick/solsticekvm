@@ -112,7 +112,13 @@ their Kconfig/Makefile entries are present; `build.sh` now fails if any option i
 `venus-venc-skip-8x8-on-hfi-v3.patch` fixes a mainline 6.12 bug: the encoder always sets
 `HFI_PROPERTY_PARAM_VENC_H264_TRANSFORM_8X8`, which only the HFI v4/v6 packetizer knows.
 On this SoC (HFI v3) every encoder `VIDIOC_REQBUFS` failed with `EINVAL`. With the patch the pod
-encodes 1080p at about 150 fps. The Venus node is still disabled in the KVM DTB
-(`sp8096-no-venus.dtsi`) and its modules are blacklisted, because loading them at boot was
-linked to a rare freeze. Loading them later (`modprobe --ignore-install venus_core venus_enc`
-on a DTB with the node enabled) worked every time in testing. See issue 10.
+encodes 1080p at about 150 fps in RAM-boot tests.
+
+**Venus is not ready to enable.** The KVM DTB keeps the node disabled (`sp8096-no-venus.dtsi`),
+the modules stay blacklisted, and the KVM streams MJPEG. Loading the modules later
+(`modprobe --ignore-install venus_core venus_enc` on a DTB with the node enabled) is **not**
+reliable: it froze the pod in about 5 of 22 loads (3 of 12 in a boot loop, 2026-12-13). The hang
+is in the firmware load path (TrustZone/SCM calls or the copy into the reserved region), and the
+hardware watchdog resets the pod. A live HDMI encode also lost capture after about two minutes,
+and the pod reset soon after. Use it only for testing on a RAM boot. See issue 10 for the
+traces and the next debugging steps.
