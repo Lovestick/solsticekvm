@@ -22,7 +22,7 @@ buttons, virtual media uploads). Everything else is YAML, edited over SSH:
 | What | Where | Apply with |
 | --- | --- | --- |
 | kvmd settings (stream, HID, GPIO, OCR, VNC...) | `/etc/kvmd/override.yaml` or a file in `/etc/kvmd/override.d/`. Never edit `main.yaml`, which the installer owns | `sudo systemctl restart kvmd kvmd-nginx` |
-| kvmd users and passwords | `sudo /opt/kvmd/venv/bin/kvmd-htpasswd list / set / del` | immediate |
+| kvmd users and passwords | `sudo kvmd-htpasswd list / set / del` ([LOGIN.md](LOGIN.md)) | immediate |
 | Your site's target, Wake-on-LAN and alert settings | `/etc/solsticekvm/solsticekvm.conf` (template: [install/solsticekvm.conf.example](../install/solsticekvm.conf.example)) | `kvmd-extras.sh wol`, `systemctl restart solsticekvm-watch` |
 | Fallback page access code | `/etc/solsticekvm/token` | `systemctl restart solsticekvm-web` |
 

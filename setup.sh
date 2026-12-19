@@ -93,7 +93,7 @@ do_install() {
 	if [ -n "$first_default" ]; then
 		echo "Reboot now (sudo reboot) to switch the USB gadget to kvmd. Then open https://$(hostname -I | awk '{print $1}')/"
 	fi
-	echo "kvmd login: admin, password in /root/kvmd-admin-password (change: /opt/kvmd/venv/bin/kvmd-htpasswd set admin)"
+	echo "kvmd login: admin, password in /root/kvmd-admin-password (change: sudo kvmd-htpasswd set admin; see docs/LOGIN.md)"
 }
 
 do_update() {

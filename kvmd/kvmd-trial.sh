@@ -139,6 +139,8 @@ do_install() {
 		echo "$pw" | "$PREFIX/venv/bin/kvmd-htpasswd" set admin -i -q
 		(umask 077; echo "$pw" > /root/kvmd-admin-password)
 	fi
+	# The venv is not on PATH; link the user tools so "sudo kvmd-htpasswd set admin" works.
+	for t in kvmd-htpasswd kvmd-totp; do ln -sfn "$PREFIX/venv/bin/$t" "/usr/local/bin/$t"; done
 
 	install -D -m 644 "$REPO/kvmd/99-kvmd-pod.rules" /etc/udev/rules.d/99-kvmd-pod.rules
 	udevadm control --reload
@@ -223,6 +225,7 @@ do_uninstall() {
 	for u in $KVMD_UNITS $EXTRA_UNITS kvmd-vnc.service kvmd-nbd.service solsticekvm-mode-watch.service; do rm -f "/etc/systemd/system/$u"; done
 	systemctl daemon-reload
 	rm -f /etc/udev/rules.d/99-kvmd-pod.rules /etc/tmpfiles.d/kvmd.conf /root/kvmd-admin-password
+	rm -f /usr/local/bin/kvmd-htpasswd /usr/local/bin/kvmd-totp
 	udevadm control --reload
 	# $PREFIX may be a mount point; empty it rather than fail on removing it.
 	find "$PREFIX" -mindepth 1 -delete 2>/dev/null || true
