@@ -50,6 +50,7 @@ Don't put the pod on the open internet. Connect to your home network with a VPN
 ## Learn more
 
 - [Install guide](docs/INSTALL.md)
+- [Logins and password resets](docs/LOGIN.md)
 - [Technical details](docs/TECHNICAL.md): hardware, settings, project layout and credits
 - [What's next](docs/ROADMAP.md)
 

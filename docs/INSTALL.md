@@ -41,7 +41,8 @@ Every step can be undone. Read [Safety](TECHNICAL.md#safety) first.
    change), builds and installs the SolsticeKVM base (the fallback page) on the pod, then installs
    kvmd and makes it the boot default, adds pod health, and installs the extras listed in
    `EXTRAS`. Then open `https://<pod>/` and log in as `admin` with the password in
-   `/root/kvmd-admin-password`. Change it with `sudo /opt/kvmd/venv/bin/kvmd-htpasswd set admin`.
+   `/root/kvmd-admin-password`. Change it with `sudo kvmd-htpasswd set admin`
+   ([all logins and resets](LOGIN.md)).
    Optional: `sudo ./kvmd/kvmd-extras.sh totp` for two-factor login.
 6. **Update later** with `sudo ./setup.sh update`. It pulls the new code and reinstalls only
    what changed. If kvmd doesn't come back afterwards, it restores the previous kvmd and
